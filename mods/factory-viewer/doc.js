@@ -51,3 +51,51 @@ export function pickSelected(value, space) {
   if (!isRecord(entry) || typeof entry.path !== "string") return null;
   return { path: entry.path, at: typeof entry.at === "number" ? entry.at : 0 };
 }
+
+/**
+ * factory-files/tree.js의 normalizePath와 같은 규칙이어야 한다(mod끼리는 import할 수 없다).
+ * `/` 구분자, 소문자 드라이브 문자, `\\?\` 접두와 끝 `/` 제거(루트는 유지).
+ *
+ * @param {string} p
+ * @returns {string}
+ */
+export function normalizePath(p) {
+  let s = p.replaceAll("\\", "/");
+  if (s.startsWith("//?/")) {
+    if (!/^[A-Za-z]:/.test(s.slice(4))) return s;
+    s = s.slice(4);
+  }
+  s = s.replace(/^[A-Za-z]:/, (drive) => drive.toLowerCase());
+  const trimmed = s.replace(/\/+$/, "");
+  if (trimmed === s) return s;
+  // 슬래시를 모두 떼면 루트가 사라지는 경우(`/`, `c:/`)는 하나를 남긴다.
+  return trimmed === "" || /^[a-z]:$/.test(trimmed) ? `${trimmed}/` : trimmed;
+}
+
+/**
+ * 파일이 들어 있는 폴더(정규화된 표기). watch 대상이다.
+ *
+ * @param {string} file 절대 경로
+ * @returns {string}
+ */
+export function parentDir(file) {
+  const path = normalizePath(file);
+  return normalizePath(path.slice(0, path.lastIndexOf("/") + 1));
+}
+
+/**
+ * 파일이 있는 폴더를 watch한 배치를 보고 다시 읽을지 정한다.
+ * 그 파일이 있거나, 감시 폴더 자체가 있으면(전체를 다시 읽으라는 뜻) true.
+ *
+ * @param {string[]} paths watchFolder가 돌려준 경로
+ * @param {string} file 보고 있는 파일의 절대 경로
+ * @returns {boolean}
+ */
+export function needsReload(paths, file) {
+  const target = normalizePath(file);
+  const dir = parentDir(target);
+  return paths.some((p) => {
+    const changed = normalizePath(p);
+    return changed === target || changed === dir;
+  });
+}

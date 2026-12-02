@@ -1,6 +1,7 @@
 // 뷰어의 문서 표시 보조(자르기·링크 허용·선택 읽기) 순수 로직 검사
 import { describe, expect, it } from "vitest";
-import { isOpenableLink, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
+import { isOpenableLink, needsReload, normalizePath, parentDir, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
+import { normalizePath as treeNormalizePath } from "../mods/factory-files/tree.js";
 
 const SEED = Number(process.env.FACTORY_SEED ?? 20261202);
 
@@ -178,5 +179,90 @@ describe("pickSelected", () => {
   it("at이 숫자가 아니면 0", () => {
     expect(pickSelected({ a: { path: "c:/a.md" } }, "a")).toEqual({ path: "c:/a.md", at: 0 });
     expect(pickSelected({ a: { path: "c:/a.md", at: "5" } }, "a")).toEqual({ path: "c:/a.md", at: 0 });
+  });
+});
+
+describe("normalizePath 동일성", () => {
+  // mod끼리 import할 수 없어 복제한 규칙이다. 갈라지면 뷰어가 watch 이벤트를 선택 파일로 알아보지 못한다.
+  it.each([
+    "",
+    "/",
+    "a//",
+    "C:",
+    "C:\\",
+    "c:///",
+    "C:\\Dir\\File.MD",
+    "D:/Dir/file.md/",
+    "/Home/A",
+    "a\\b c/한글",
+    "\\\\?\\C:\\",
+    "\\\\?\\C:\\repo\\.git\\index",
+    "\\\\?\\c:\\Repo\\Doc.md",
+    "//?/D:/a",
+    "\\\\?\\UNC\\Srv\\share\\",
+    "\\\\Srv\\share",
+    "//?/",
+  ])("고정 입력: %j", (input) => {
+    expect(normalizePath(input)).toBe(treeNormalizePath(input));
+  });
+
+  it(`property: 임의 입력에서 같은 결과 (seed ${SEED})`, () => {
+    const next = rng(SEED + 1);
+    const parts = ["\\", "/", "?", ":", "C", "d", "UNC", " ", "한", ".", "A", "\\\\?\\", "C:", "//?/"];
+    for (let i = 0; i < 2000; i++) {
+      const input = Array.from({ length: next(9) }, () => parts[next(parts.length)]).join("");
+      expect(normalizePath(input), `seed=${SEED} input=${JSON.stringify(input)}`).toBe(treeNormalizePath(input));
+    }
+  });
+});
+
+describe("parentDir", () => {
+  // watch 대상은 선택 파일이 있는 폴더다. 드라이브·파일시스템 루트는 `/`를 잃으면 안 된다.
+  it.each([
+    ["c:/repo/doc/a.md", "c:/repo/doc"],
+    ["c:/repo/a.md", "c:/repo"],
+    ["c:/a.md", "c:/"],
+    ["/a.md", "/"],
+    ["/home/u/a.md", "/home/u"],
+    ["//srv/share/a.md", "//srv/share"],
+    ["C:\\repo\\doc\\a.md", "c:/repo/doc"],
+  ])("%j → %j", (file, dir) => {
+    expect(parentDir(file)).toBe(dir);
+  });
+});
+
+describe("needsReload", () => {
+  const file = "c:/repo/doc/a.md";
+
+  // watchFolder는 `\\?\C:\…` 형태로 돌려주므로 정규화 없이 비교하면 갱신이 한 번도 일어나지 않는다.
+  it.each([
+    ["watchFolder 형태", ["\\\\?\\C:\\repo\\doc\\a.md"]],
+    ["같은 표기", [file]],
+    ["배치의 뒤쪽", ["c:/repo/doc/b.md", "\\\\?\\C:\\repo\\doc\\a.md"]],
+    // herdr.d.ts: batch에 감시 폴더 자체가 있으면 전체를 다시 읽으라는 뜻이다.
+    ["감시 폴더 자체", ["\\\\?\\C:\\repo\\doc"]],
+  ])("다시 읽음: %s", (_name, paths) => {
+    expect(needsReload(paths, file)).toBe(true);
+  });
+
+  // Windows watch는 하위 폴더까지 재귀 감시하므로 다른 파일 이벤트에 다시 읽으면 안 된다.
+  it.each([
+    ["빈 배치(cancel)", []],
+    ["다른 파일", ["c:/repo/doc/b.md"]],
+    ["하위 폴더의 같은 이름", ["c:/repo/doc/sub/a.md"]],
+    ["상위 폴더의 같은 이름", ["c:/repo/a.md"]],
+    ["이름이 접두", ["c:/repo/doc/a.md.tmp", "c:/repo/doc/a.m"]],
+    ["이름이 접미", ["c:/repo/doc/aa.md"]],
+    ["하위 폴더", ["c:/repo/doc/sub"]],
+    ["상위 폴더", ["c:/repo"]],
+  ])("무시: %s", (_name, paths) => {
+    expect(needsReload(paths, file)).toBe(false);
+  });
+
+  // 드라이브 루트의 파일은 감시 폴더 표기(`c:/`)가 다른 폴더와 다르다.
+  it("드라이브 루트의 파일", () => {
+    expect(needsReload(["\\\\?\\C:\\a.md"], "c:/a.md")).toBe(true);
+    expect(needsReload(["\\\\?\\C:\\"], "c:/a.md")).toBe(true);
+    expect(needsReload(["\\\\?\\C:\\b.md"], "c:/a.md")).toBe(false);
   });
 });

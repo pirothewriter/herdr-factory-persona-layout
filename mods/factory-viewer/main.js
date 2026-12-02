@@ -1,10 +1,11 @@
-// 탐색기(factory-files)에서 고른 마크다운 파일을 그리는 뷰어
+// 탐색기(factory-files)에서 고른 마크다운 파일을 그리는 뷰어. 파일이 바뀌면 다시 읽는다.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { focused, readTextFile, run, shared, theme } from "herdr";
-import { SELECTED_KEY, isOpenableLink, pickSelected, truncate } from "./doc.js";
+import { checking, focused, readTextFile, run, shared, theme, watchFolder } from "herdr";
+import { SELECTED_KEY, isOpenableLink, needsReload, parentDir, pickSelected, truncate } from "./doc.js";
 
 const TEXT_LIMIT = 400000;
+const DEBOUNCE_MS = 500;
 
 /**
  * theme() 값은 string이지만 색 메서드는 `#...`만 받는다.
@@ -42,25 +43,43 @@ export default class FactoryViewer extends View {
     this.phase = "empty";
     this.error = "";
     this.seq = 0;
+    this.watchToken = 0;
+    /** @type {import("herdr").FolderWatch | null} */
+    this.pendingWatch = null;
+    this.watchFailed = false;
+    this.debouncing = false;
   }
 
   /**
-   * 선택이 바뀌었을 때만 부른다. 늦게 도착한 이전 요청의 응답은 seq로 버린다.
+   * 선택이 바뀌었을 때만 부른다. 이전 문서를 비우고 새 파일의 watch와 읽기를 시작한다.
    *
    * @param {string | null} path
    * @param {import("gpui-kit").Context} cx
    */
   load(path, cx) {
-    const seq = ++this.seq;
     this.loadedPath = path;
     this.text = "";
     this.truncated = false;
     this.error = "";
+    this.watch(path, cx);
     if (path === null) {
+      this.seq++;
       this.phase = "empty";
       return;
     }
     this.phase = "loading";
+    this.read(path, cx);
+  }
+
+  /**
+   * 파일을 읽어 반영한다. 응답이 올 때까지 지금 화면은 그대로 둔다.
+   * 늦게 도착한 이전 요청의 응답은 seq로 버린다.
+   *
+   * @param {string} path
+   * @param {import("gpui-kit").Context} cx
+   */
+  read(path, cx) {
+    const seq = ++this.seq;
     cx.spawn(async (cx) => {
       try {
         const text = await readTextFile(path);
@@ -73,6 +92,7 @@ export default class FactoryViewer extends View {
         const shown = truncate(text, TEXT_LIMIT);
         this.text = shown.text;
         this.truncated = shown.truncated;
+        this.error = "";
         this.phase = "ready";
       } catch (e) {
         if (seq !== this.seq) return;
@@ -85,6 +105,55 @@ export default class FactoryViewer extends View {
       } finally {
         cx.notify();
       }
+    });
+  }
+
+  /**
+   * 이전 watch를 끝내고, 파일이 있으면 그 폴더를 감시한다.
+   * 읽기에 실패해도 루프는 남아 있어 파일이 다시 바뀌면 복구된다.
+   *
+   * @param {string | null} path
+   * @param {import("gpui-kit").Context} cx
+   */
+  watch(path, cx) {
+    const token = ++this.watchToken;
+    this.pendingWatch?.cancel();
+    this.pendingWatch = null;
+    this.watchFailed = false;
+    this.debouncing = false;
+    if (path === null || checking()) return;
+    const dir = parentDir(path);
+    cx.spawn(async (cx) => {
+      try {
+        while (token === this.watchToken) {
+          const pending = watchFolder(dir);
+          this.pendingWatch = pending;
+          const paths = await pending;
+          if (token === this.watchToken && needsReload(paths, path)) this.schedule(path, cx);
+        }
+      } catch {
+        if (token !== this.watchToken) return;
+        this.watchFailed = true;
+        cx.notify();
+      }
+    });
+  }
+
+  /**
+   * 잇따른 이벤트를 한 번의 다시 읽기로 합친다.
+   *
+   * @param {string} path
+   * @param {import("gpui-kit").Context} cx
+   */
+  schedule(path, cx) {
+    if (this.debouncing) return;
+    this.debouncing = true;
+    const token = this.watchToken;
+    cx.spawn(async (cx) => {
+      await cx.sleep(DEBOUNCE_MS);
+      if (token !== this.watchToken) return;
+      this.debouncing = false;
+      this.read(path, cx);
     });
   }
 
@@ -112,7 +181,11 @@ export default class FactoryViewer extends View {
 
     const root = v_flex().id("factory-viewer").size_full().min_h(0).overflow_hidden()
       .bg(color(t.background)).text_color(color(t.foreground)).text_size(13)
-      .child(header);
+      .child(header)
+      .when(this.watchFailed, (el) => el.child(
+        div().flex_none().px(12).py(4).text_size(11).text_color(dim).border_b_1().border_color(border)
+          .child("자동 갱신을 할 수 없습니다. 다른 파일을 골랐다가 다시 선택하면 새로 읽습니다"),
+      ));
 
     if (this.phase !== "ready") {
       const message = {
@@ -129,7 +202,7 @@ export default class FactoryViewer extends View {
         div().flex_none().px(12).py(4).text_size(11).text_color(dim).border_b_1().border_color(border)
           .child("문서가 길어 잘렸습니다(앞 400,000자만 표시)"),
       ))
-      .child(v_flex().id("factory-viewer-doc").flex_1().min_h(0).px(12)
+      .child(v_flex().id("factory-viewer-doc").flex_1().min_h(0).px(12).pt(8)
         .child(TextView.markdown("doc", this.text).selectable(true).scrollable(true).raw_html(false)
           .on_link_click((url, cx) => {
             // 문서는 신뢰할 수 없는 입력이라 http(s) 링크만 연다.
