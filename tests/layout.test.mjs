@@ -16,7 +16,8 @@ import layoutJson from "../layouts/factory.json" with { type: "json" };
  * @property {boolean} [hidden]
  * @property {string} [active]
  * @property {unknown} [header]
- * @property {{ mod?: string }} [content]
+ * @property {{ mod?: string, props?: Record<string, unknown> }} [content]
+ * @property {boolean} [resizable]
  * @property {LayoutNode[]} [children]
  * @property {LayoutNode[]} [floating]
  */
@@ -30,9 +31,9 @@ const DEFAULT_MODS = [
   "workspace-chrome", "workspace-status", "worktree",
 ];
 // 이 저장소가 제공하는 mod
-const OWN_MODS = ["factory-files", "factory-viewer"];
+const OWN_MODS = ["factory-files", "factory-viewer", "factory-status"];
 // 아직 main.js가 없어도 되는 mod. Task 2.4·2.5가 끝나면 여기서 지웁니다.
-const PENDING_MODS = ["factory-files"];
+const PENDING_MODS = /** @type {string[]} */ (["factory-files"]);
 
 /** @param {LayoutNode} n @returns {LayoutNode[]} */
 const walk = (n) => [n, ...[...(n.children ?? []), ...(n.floating ?? [])].flatMap(walk)];
@@ -99,7 +100,9 @@ describe("노드 구성", () => {
       "panel-body": "stack",
       viewer: "block",
       changes: "block",
-      status: "block",
+      status: "row",
+      "status-base": "block",
+      "status-factory": "block",
     });
   });
   // 같은 노드라도 부모나 순서가 바뀌면 다른 화면이 됩니다.
@@ -108,6 +111,7 @@ describe("노드 구성", () => {
     expect(childIds("work")).toEqual(["tabs", "work-body", "status"]);
     expect(childIds("work-body")).toEqual(["main", "panel"]);
     expect(childIds("panel")).toEqual(["panel-body"]);
+    expect(childIds("status")).toEqual(["status-base", "status-factory"]);
   });
   // main.json에서 hidden이던 노드는 panel뿐이었으므로, 이 layout에는 숨긴 노드가 없어야 합니다.
   it("어떤 노드에도 hidden 키가 없음", () => {
@@ -121,12 +125,34 @@ describe("main.json에서 유지하는 내용", () => {
     expect(byId("main").content).toMatchObject({ tab: "active", pane: { header: { content: { mod: "pane" } } } });
   });
   // 창 제목 영역·하단 버튼·탭 줄·상태바를 담당하는 기본 mod입니다.
-  // status는 Task 4.3에서 row(workspace-status + factory-status)로 바뀌므로 그때 이 단언을 갱신합니다.
-  it("brand·sidebar-footer·tabs·status의 content", () => {
+  // status는 row가 되었으므로 기본 상태바 content는 아래 "status row"에서 status-base로 단언합니다.
+  it("brand·sidebar-footer·tabs의 content", () => {
     expect(byId("brand").content).toEqual({ mod: "workspace-chrome" });
     expect(byId("sidebar-footer").content).toEqual({ mod: "workspace-chrome", props: { footer: true } });
     expect(byId("tabs").content).toEqual({ mod: "tabs" });
-    expect(byId("status").content).toEqual({ mod: "workspace-status" });
+  });
+});
+
+describe("status row", () => {
+  // 높이가 바뀌면 작업 영역이 밀리고, row가 아니면 두 상태 표시가 위아래로 쌓입니다.
+  // resizable은 기본이 true라서 끄지 않으면 두 표시 사이가 끌립니다.
+  it("28px row이며 크기 조절이 꺼져 있고 자식은 status-base·status-factory 순", () => {
+    expect(byId("status")).toMatchObject({ type: "row", size: { px: 28 }, resizable: false });
+    expect(byId("status").content).toBeUndefined();
+    expect(childIds("status")).toEqual(["status-base", "status-factory"]);
+  });
+  // 기본 상태바를 유지하면서 factory 상태에 두 배의 폭을 줍니다.
+  it("status-base는 workspace-status(weight 1), status-factory는 factory-status(weight 2)", () => {
+    expect(byId("status-base")).toMatchObject({ size: { weight: 1 } });
+    expect(byId("status-base").content).toEqual({ mod: "workspace-status" });
+    expect(byId("status-factory")).toMatchObject({ size: { weight: 2 }, content: { mod: "factory-status" } });
+  });
+  // factory가 없으면 mod는 안내만 표시합니다. target은 단계 C의 worktree 수 계산에 씁니다.
+  it("factory-status props에 이 머신의 factory·target 절대 경로", () => {
+    expect(byId("status-factory").content?.props).toEqual({
+      factory: "C:\\Users\\Anchors\\workspace\\factory-herdr-custom-ui",
+      target: "C:\\Users\\Anchors\\workspace\\herdr-custom-ui",
+    });
   });
 });
 

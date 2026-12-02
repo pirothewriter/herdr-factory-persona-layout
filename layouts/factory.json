@@ -179,13 +179,37 @@
         },
         {
           "id": "status",
-          "type": "block",
+          "type": "row",
           "size": {
             "px": 28
           },
-          "content": {
-            "mod": "workspace-status"
-          }
+          "resizable": false,
+          "children": [
+            {
+              "id": "status-base",
+              "type": "block",
+              "size": {
+                "weight": 1
+              },
+              "content": {
+                "mod": "workspace-status"
+              }
+            },
+            {
+              "id": "status-factory",
+              "type": "block",
+              "size": {
+                "weight": 2
+              },
+              "content": {
+                "mod": "factory-status",
+                "props": {
+                  "factory": "C:\\Users\\Anchors\\workspace\\factory-herdr-custom-ui",
+                  "target": "C:\\Users\\Anchors\\workspace\\herdr-custom-ui"
+                }
+              }
+            }
+          ]
         }
       ]
     }
