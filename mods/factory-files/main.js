@@ -1,14 +1,18 @@
 // 포커스한 터미널의 저장소를 트리로 보여준다. md는 뷰어에 넘기고 html은 브라우저로 연다.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { checking, exec, focused, home, props, readTextFile, run, setShared, shared, spaces, theme } from "herdr";
+import { checking, exec, focused, home, props, readTextFile, run, setShared, shared, spaces, theme, watchFolder } from "herdr";
 import {
   absolutePath,
+  errorWatchDir,
   followRoot,
   hexColor,
   isRemoteSpace,
+  keepsTree,
   listError,
+  needsReload,
   openHtml,
+  relativePath,
   rowId,
   startArgs,
   visibleRows,
@@ -17,6 +21,7 @@ import { SELECTED_KEY, mergeSelected } from "./selection.js";
 import { buildTree, kindOf, splitNul } from "./tree.js";
 
 const TIMEOUT = 10000;
+const DEBOUNCE = 500;
 // 저장소 설정의 fsmonitor 훅이 실행되지 않게 한다(기본 files mod와 같음).
 const GIT = ["-c", "core.fsmonitor=false"];
 
@@ -33,6 +38,9 @@ export default class FactoryFiles extends View {
     this.notice = null;
     this.seq = 0;
     this.openSeq = 0;
+    this.watching = null; // 현재 감시. 객체 자체가 토큰이라 바뀌면 낡은 루프가 끝난다
+    this.loadingSeq = null; // 진행 중인 조회의 seq
+    this.stale = false; // 조회 중에 감시 이벤트가 와서 한 번 더 읽어야 함
     this.sync(cx);
   }
 
@@ -44,39 +52,98 @@ export default class FactoryFiles extends View {
     if (!remote) this.cwd = followRoot(this.fixed, focused()?.cwd, this.cwd, home());
     const key = remote ? "remote" : `local:${this.cwd}`;
     if (key === this.key) return;
+    const keep = !remote && keepsTree(this.phase, this.root, this.cwd);
     this.key = key;
     this.seq++;
     this.openSeq++;
     this.notice = null;
-    this.phase = remote ? "unsupported" : "loading";
+    this.stale = false;
+    // 같은 저장소 안의 이동은 트리(와 스크롤 위치)를 남긴 채 다시 읽는다.
+    if (!keep) this.phase = remote ? "unsupported" : "loading";
+    if (remote || (this.watching && relativePath(this.watching.dir, this.cwd) === null)) this.stopWatch();
     if (!remote && !checking()) this.load(this.cwd, this.seq, cx);
   }
 
   load(cwd, seq, cx) {
+    this.loadingSeq = seq;
     cx.spawn(async (cx) => {
+      let root = null;
       try {
         const top = await exec("git", [...GIT, "rev-parse", "--show-toplevel"], { cwd, timeout: TIMEOUT });
         if (seq !== this.seq) return;
-        if (top.code !== 0) return this.fail(listError(top.stderr, top.code));
-        const root = top.stdout.replace(/\r?\n$/, "");
+        if (top.code !== 0) return this.fail(listError(top.stderr, top.code), cwd, cx);
+        root = top.stdout.replace(/\r?\n$/, "");
+        // 목록을 읽는 동안의 변경을 놓치지 않도록 먼저 감시한다.
+        this.watch(root, cx);
         const list = await exec("git", [...GIT, "ls-files", "-co", "--exclude-standard", "-z"], { cwd: root, timeout: TIMEOUT });
         if (seq !== this.seq) return;
-        if (list.code !== 0) return this.fail(listError(list.stderr, list.code));
+        if (list.code !== 0) return this.fail(listError(list.stderr, list.code), root, cx);
         if (root !== this.root) this.expanded = new Set();
         this.root = root;
         this.tree = buildTree(splitNul(list.stdout));
         this.phase = "ready";
       } catch (error) {
-        if (seq === this.seq) this.fail(String(error));
+        if (seq === this.seq) this.fail(String(error), root ?? cwd, cx);
       } finally {
+        if (this.loadingSeq === seq) {
+          this.loadingSeq = null;
+          if (this.stale) {
+            this.stale = false;
+            this.schedule(cx);
+          }
+        }
         cx.notify();
       }
     });
   }
 
-  fail(message) {
+  // 오류 상태에서도 폴더가 바뀌면 다시 읽도록 감시를 남긴다.
+  fail(message, dir, cx) {
     this.phase = "error";
     this.error = message;
+    const target = errorWatchDir(dir, home());
+    if (target) this.watch(target, cx);
+    else this.stopWatch();
+  }
+
+  // 감시는 한 번에 폴더 하나만 건다.
+  watch(dir, cx) {
+    if (checking()) return;
+    if (this.watching && !this.watching.failed && relativePath(this.watching.dir, dir) === "") return;
+    this.stopWatch();
+    const watching = { dir, pending: null, queued: false, failed: false };
+    this.watching = watching;
+    cx.spawn(async (cx) => {
+      try {
+        while (this.watching === watching) {
+          watching.pending = watchFolder(dir);
+          const batch = await watching.pending;
+          if (this.watching === watching && needsReload(batch, dir, this.phase === "error")) this.schedule(cx);
+        }
+      } catch {
+        // 감시할 수 없는 폴더(삭제 등). 대기 중인 재조회는 살리고, 다음 조회에서 다시 건다.
+        watching.failed = true;
+      }
+    });
+  }
+
+  stopWatch() {
+    this.watching?.pending?.cancel();
+    this.watching = null;
+  }
+
+  // DEBOUNCE 동안의 이벤트를 한 번의 조회로 합친다. 진행 중인 조회는 버리지 않고 끝난 뒤 다시 읽는다.
+  schedule(cx) {
+    const watching = this.watching;
+    if (!watching || watching.queued) return;
+    watching.queued = true;
+    cx.spawn(async (cx) => {
+      await cx.sleep(DEBOUNCE);
+      watching.queued = false;
+      if (this.watching !== watching) return;
+      if (this.loadingSeq === this.seq) this.stale = true;
+      else this.load(this.cwd, ++this.seq, cx);
+    });
   }
 
   toggle(path, cx) {

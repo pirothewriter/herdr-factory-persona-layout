@@ -8,13 +8,17 @@ import {
   followRoot,
   hexColor,
   isRemoteSpace,
+  errorWatchDir,
+  keepsTree,
   listError,
+  needsReload,
   openHtml,
+  relativePath,
   rowId,
   startArgs,
   visibleRows,
 } from "../mods/factory-files/browse.js";
-import { buildTree } from "../mods/factory-files/tree.js";
+import { buildTree, isIgnoredEvent } from "../mods/factory-files/tree.js";
 
 describe("followRoot", () => {
   // 고정 root가 있는데 포커스를 따라가면 layout에서 지정한 폴더가 무시됩니다.
@@ -327,5 +331,103 @@ describe("hexColor", () => {
     expect(hexColor("#aabbcc", "#000000")).toBe("#aabbcc");
     expect(hexColor("red", "#000000")).toBe("#000000");
     expect(hexColor(undefined, "#000000")).toBe("#000000");
+  });
+});
+
+describe("isIgnoredEvent에 절대 경로를 넘길 때", () => {
+  // 감시 루트 위의 폴더 이름까지 판정하므로 watch는 루트 기준 상대 경로를 넘겨야 합니다.
+  it("상위의 node_modules·.git 때문에도 true", () => {
+    expect(isIgnoredEvent("c:/x/node_modules/pkg/a.md")).toBe(true);
+    expect(isIgnoredEvent("c:/x/.git/wt/a.md")).toBe(true);
+  });
+});
+
+// watchFolder가 돌려주는 경로 형태(Phase 0 확인)
+const EVENT = "\\\\?\\C:\\repo";
+
+describe("relativePath", () => {
+  // 접두·구분자·드라이브 대소문자가 git 출력과 달라 문자열 비교로는 루트를 찾지 못합니다.
+  it("\\\\?\\ 접두·구분자·대소문자가 달라도 루트 기준 상대 경로", () => {
+    expect(relativePath("C:/repo", `${EVENT}\\src\\A.md`)).toBe("src/A.md");
+    expect(relativePath("c:\\Repo\\", "C:/repo/src")).toBe("src");
+    expect(relativePath("c:/", "C:\\repo")).toBe("repo");
+    expect(relativePath("/", "/home/u")).toBe("home/u");
+  });
+  // 배치에 루트가 있으면 전체 새로고침이라 루트 자체를 구별해야 합니다.
+  it("루트 자체는 빈 문자열", () => {
+    expect(relativePath("C:/repo", EVENT)).toBe("");
+    expect(relativePath("C:/repo/", "c:\\repo\\")).toBe("");
+  });
+  // 이름이 앞부분만 같은 형제 폴더를 하위로 보면 다른 저장소의 트리를 붙들게 됩니다.
+  it("밖의 경로는 null", () => {
+    expect(relativePath("c:/repo", "c:/repo2/a")).toBe(null);
+    expect(relativePath("c:/repo/sub", "c:/repo")).toBe(null);
+    expect(relativePath("c:/repo", "d:/repo/a")).toBe(null);
+  });
+});
+
+describe("needsReload", () => {
+  /** @param {...string} names */
+  const batch = (...names) => names.map((n) => `${EVENT}\\${n}`);
+
+  // git 내부와 의존성 폴더의 이벤트마다 다시 읽으면 화면이 계속 갱신됩니다.
+  it(".git·node_modules 안의 이벤트만 있으면 false", () => {
+    expect(needsReload(batch(".git\\index", "node_modules\\a\\b.js", "sub\\.git"), "C:/repo")).toBe(false);
+    expect(needsReload([], "C:/repo")).toBe(false);
+  });
+  // 무시 대상이 섞여 있어도 실제 변경이 하나면 반영해야 합니다.
+  it("하나라도 다른 파일이면 true", () => {
+    expect(needsReload(batch(".git\\index", "doc\\a.md"), "C:/repo")).toBe(true);
+    expect(needsReload(batch(".github\\x.yml"), "C:/repo")).toBe(true);
+  });
+  // 루트 위에 node_modules나 .git이 있으면 절대 경로 판정은 전부 버립니다.
+  it("루트의 상위 폴더 이름은 보지 않음", () => {
+    for (const root of ["C:/x/node_modules/pkg", "C:/x/.git/wt"]) {
+      expect(needsReload([`\\\\?\\${root.replaceAll("/", "\\")}\\a.md`], root)).toBe(true);
+    }
+  });
+  // 배치에 루트가 있으면 이벤트가 넘쳤다는 뜻이라 필터를 적용하지 않습니다.
+  it("루트가 들어 있으면 true", () => {
+    expect(needsReload([...batch(".git\\index"), EVENT], "C:/repo")).toBe(true);
+  });
+  // 링크 폴더처럼 경로 표기가 루트와 다르면 버리지 않고 다시 읽어야 갱신이 멈추지 않습니다.
+  it("루트 밖으로 보이는 경로는 true", () => {
+    expect(needsReload(["\\\\?\\D:\\real\\a.md"], "C:/repo")).toBe(true);
+  });
+  // git init은 .git 이벤트만 내므로 오류 상태에서는 .git을 버리면 복구되지 않습니다.
+  it("오류 상태에서는 .git은 보고 node_modules만 무시", () => {
+    expect(needsReload(batch(".git", ".git\\HEAD"), "C:/repo", true)).toBe(true);
+    expect(needsReload(batch("node_modules\\a.js"), "C:/repo", true)).toBe(false);
+  });
+});
+
+describe("keepsTree", () => {
+  // 같은 저장소의 하위 폴더로 옮길 때 loading으로 바꾸면 트리가 깜빡이고 스크롤을 잃습니다.
+  it("보이는 트리의 저장소 안이면 true", () => {
+    expect(keepsTree("ready", "C:/repo", "C:\\repo\\src")).toBe(true);
+    expect(keepsTree("ready", "C:/repo", "c:\\repo")).toBe(true);
+  });
+  // 다른 저장소의 트리를 남기거나, 트리가 없는 상태를 ready로 보이면 안 됩니다.
+  it("저장소 밖이거나 ready가 아니면 false", () => {
+    expect(keepsTree("ready", "C:/repo", "C:\\repo2")).toBe(false);
+    expect(keepsTree("ready", null, "C:\\repo")).toBe(false);
+    expect(keepsTree("ready", "C:/repo", null)).toBe(false);
+    for (const phase of ["loading", "error", "unsupported"]) {
+      expect(keepsTree(phase, "C:/repo", "C:/repo")).toBe(false);
+    }
+  });
+});
+
+describe("errorWatchDir", () => {
+  // 오류에서 복구하려면 실패한 폴더를 봐야 합니다.
+  it("일반 폴더는 그대로", () => {
+    expect(errorWatchDir("C:\\Users\\u\\work", "C:\\Users\\u")).toBe("C:\\Users\\u\\work");
+    expect(errorWatchDir("D:\\data", "C:\\Users\\u")).toBe("D:\\data");
+  });
+  // 홈·그 상위·드라이브 루트는 이벤트가 끊이지 않아 재조회가 계속 돕니다.
+  it("홈, 홈의 상위, 드라이브 루트, 빈 값은 null", () => {
+    for (const dir of ["c:/users/u/", "C:\\Users", "C:\\", "D:\\", "/", "", null]) {
+      expect(errorWatchDir(dir, "C:\\Users\\u")).toBe(null);
+    }
   });
 });

@@ -1,5 +1,5 @@
 // 탐색기 화면의 판정 로직. 앱 API에 의존하지 않아 vitest에서 바로 검사한다.
-import { kindOf, normalizePath } from "./tree.js";
+import { isIgnoredEvent, kindOf, normalizePath } from "./tree.js";
 
 /** @typedef {import("./tree.js").Node} TreeNode */
 
@@ -39,6 +39,63 @@ export function isRemoteSpace(spaces, spaceId) {
 export function absolutePath(root, relative) {
   const base = normalizePath(root);
   return `${base}${base.endsWith("/") ? "" : "/"}${relative}`;
+}
+
+/**
+ * root 기준 상대 경로. `\\?\` 접두·구분자·대소문자 차이는 무시한다(Windows 경로).
+ *
+ * @param {string} root
+ * @param {string} path
+ * @returns {string | null} root 자체면 "", root 밖이면 null
+ */
+export function relativePath(root, path) {
+  const base = normalizePath(root).replace(/\/+$/, "");
+  const target = normalizePath(path);
+  if (target.slice(0, base.length).toLowerCase() !== base.toLowerCase()) return null;
+  const rest = target.slice(base.length);
+  if (rest === "") return "";
+  return rest.startsWith("/") ? rest.slice(1) : null;
+}
+
+/**
+ * watch 배치를 받고 목록을 다시 읽을지 정한다. root가 들어 있으면 전체 새로고침 신호다.
+ * root 밖으로 보이는 경로(링크 폴더 등)는 버리지 않는다.
+ *
+ * @param {string[]} batch watchFolder가 돌려준 절대 경로
+ * @param {string} root 감시 중인 폴더
+ * @param {boolean} [failed] 오류 상태. `git init`을 알아채도록 `.git`도 본다
+ * @returns {boolean}
+ */
+export function needsReload(batch, root, failed = false) {
+  return batch.some((path) => {
+    const relative = relativePath(root, path);
+    if (!relative) return true;
+    return failed ? !relative.split("/").includes("node_modules") : !isIgnoredEvent(relative);
+  });
+}
+
+/**
+ * 대상 폴더가 바뀌어도 보이는 트리를 남긴 채 읽을지(같은 저장소 안의 이동).
+ *
+ * @param {string} phase
+ * @param {string | null} root 보이는 트리의 저장소
+ * @param {string | null} cwd 새 대상
+ * @returns {boolean}
+ */
+export function keepsTree(phase, root, cwd) {
+  return phase === "ready" && root !== null && cwd !== null && relativePath(root, cwd) !== null;
+}
+
+/**
+ * 오류 상태에서 복구를 기다리며 감시할 폴더. 홈·홈의 상위·드라이브 루트는 이벤트가 많아 감시하지 않는다.
+ *
+ * @param {string | null} dir
+ * @param {string} home
+ * @returns {string | null}
+ */
+export function errorWatchDir(dir, home) {
+  if (!dir || /^(?:[a-z]:)?\/$/.test(normalizePath(dir))) return null;
+  return relativePath(dir, home) === null ? dir : null;
 }
 
 // cmd는 인용 없는 경로를 `;` `,` `=`뿐 아니라 비ASCII 공백에서도 자르고 앞부분의 다른 파일을 실행할 수 있다.
