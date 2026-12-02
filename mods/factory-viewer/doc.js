@@ -86,16 +86,17 @@ export function parentDir(file) {
 /**
  * 파일이 있는 폴더를 watch한 배치를 보고 다시 읽을지 정한다.
  * 그 파일이 있거나, 감시 폴더 자체가 있으면(전체를 다시 읽으라는 뜻) true.
+ * Windows 경로는 대소문자만 다를 수 있어 비교할 때만 소문자로 바꾼다(browse.js의 relativePath와 같음).
  *
  * @param {string[]} paths watchFolder가 돌려준 경로
  * @param {string} file 보고 있는 파일의 절대 경로
  * @returns {boolean}
  */
 export function needsReload(paths, file) {
-  const target = normalizePath(file);
-  const dir = parentDir(target);
+  const target = normalizePath(file).toLowerCase();
+  const dir = parentDir(file).toLowerCase();
   return paths.some((p) => {
-    const changed = normalizePath(p);
+    const changed = normalizePath(p).toLowerCase();
     return changed === target || changed === dir;
   });
 }

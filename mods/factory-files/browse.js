@@ -57,19 +57,29 @@ export function relativePath(root, path) {
   return rest.startsWith("/") ? rest.slice(1) : null;
 }
 
+/** git 저장소가 아닌 폴더의 안내. 오류 상태의 재시도 조건을 가르는 데도 쓴다. */
+export const NOT_REPO = "git 저장소가 아닙니다";
+
 /**
  * watch 배치를 받고 목록을 다시 읽을지 정한다. root가 들어 있으면 전체 새로고침 신호다.
  * root 밖으로 보이는 경로(링크 폴더 등)는 버리지 않는다.
+ * 저장소가 아닌 상태(notRepo)에서는 root 바로 아래 `.git`과 root 자체만 본다. 하위 저장소의 변경마다
+ * rev-parse를 반복하지 않기 위해서다. root 밖 경로는 위치를 알 수 없어 `.git`이 들어 있으면 본다.
  *
  * @param {string[]} batch watchFolder가 돌려준 절대 경로
  * @param {string} root 감시 중인 폴더
  * @param {boolean} [failed] 오류 상태. `git init`을 알아채도록 `.git`도 본다
+ * @param {boolean} [notRepo] 오류가 "저장소 아님"인 상태
  * @returns {boolean}
  */
-export function needsReload(batch, root, failed = false) {
+export function needsReload(batch, root, failed = false, notRepo = false) {
   return batch.some((path) => {
     const relative = relativePath(root, path);
-    if (!relative) return true;
+    if (relative === "") return true;
+    if (notRepo) {
+      return relative === null ? normalizePath(path).split("/").includes(".git") : relative.split("/")[0] === ".git";
+    }
+    if (relative === null) return true;
     return failed ? !relative.split("/").includes("node_modules") : !isIgnoredEvent(relative);
   });
 }
@@ -178,7 +188,7 @@ export async function openHtml(path, { read, start, current }) {
  * @returns {string}
  */
 export function listError(stderr, code) {
-  if (stderr.includes("not a git repository")) return "git 저장소가 아닙니다";
+  if (stderr.includes("not a git repository")) return NOT_REPO;
   return stderr.trim().split(/\r?\n/)[0] || `git 실행 실패 (종료 코드 ${code})`;
 }
 

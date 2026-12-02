@@ -265,4 +265,23 @@ describe("needsReload", () => {
     expect(needsReload(["\\\\?\\C:\\"], "c:/a.md")).toBe(true);
     expect(needsReload(["\\\\?\\C:\\b.md"], "c:/a.md")).toBe(false);
   });
+
+  // Windows는 대소문자를 구별하지 않아 이벤트 경로와 선택 경로의 표기가 다를 수 있다.
+  it.each([
+    ["파일", ["\\\\?\\C:\\repo\\doc\\spec.md"], "c:/repo/Doc/Spec.md"],
+    ["선택 경로가 소문자", ["\\\\?\\C:\\Repo\\DOC\\Spec.MD"], "c:/repo/doc/spec.md"],
+    ["감시 폴더 자체", ["\\\\?\\C:\\repo\\doc"], "c:/Repo/Doc/Spec.md"],
+    ["드라이브 루트", ["\\\\?\\C:\\SPEC.md"], "c:/spec.md"],
+  ])("대소문자만 다르면 같은 경로: %s", (_name, paths, selected) => {
+    expect(needsReload(paths, selected)).toBe(true);
+  });
+
+  // 대소문자를 무시해도 다른 파일·폴더는 여전히 구별해야 한다.
+  it.each([
+    ["다른 파일", ["\\\\?\\C:\\repo\\doc\\SPEC2.md"]],
+    ["하위 폴더의 같은 이름", ["\\\\?\\C:\\REPO\\DOC\\SUB\\SPEC.MD"]],
+    ["상위 폴더", ["\\\\?\\C:\\REPO"]],
+  ])("대소문자를 무시해도 다른 경로는 무시: %s", (_name, paths) => {
+    expect(needsReload(paths, "c:/repo/Doc/Spec.md")).toBe(false);
+  });
 });

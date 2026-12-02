@@ -3,6 +3,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { checking, exec, focused, home, props, readTextFile, run, setShared, shared, spaces, theme, watchFolder } from "herdr";
 import {
+  NOT_REPO,
   absolutePath,
   errorWatchDir,
   followRoot,
@@ -118,11 +119,15 @@ export default class FactoryFiles extends View {
         while (this.watching === watching) {
           watching.pending = watchFolder(dir);
           const batch = await watching.pending;
-          if (this.watching === watching && needsReload(batch, dir, this.phase === "error")) this.schedule(cx);
+          const failed = this.phase === "error";
+          if (this.watching === watching && needsReload(batch, dir, failed, failed && this.error === NOT_REPO)) {
+            this.schedule(cx);
+          }
         }
       } catch {
         // 감시할 수 없는 폴더(삭제 등). 대기 중인 재조회는 살리고, 다음 조회에서 다시 건다.
         watching.failed = true;
+        if (this.watching === watching) cx.notify();
       }
     });
   }
@@ -252,6 +257,12 @@ export default class FactoryFiles extends View {
       )
       .when(Boolean(this.notice), (el) =>
         el.child(div().flex_none().px(10).py(4).text_size(12).text_color(colors.dim).child(this.notice)),
+      )
+      .when(Boolean(this.watching?.failed), (el) =>
+        el.child(
+          div().flex_none().px(10).py(4).text_size(11).text_color(colors.dim)
+            .child("자동 갱신을 할 수 없습니다. 다른 폴더로 옮겼다가 돌아오면 새로 읽습니다"),
+        ),
       )
       .child(
         v_flex()

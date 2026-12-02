@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   BROWSER_MISSING,
   BROWSER_REJECTED,
+  NOT_REPO,
   absolutePath,
   browserPath,
   followRoot,
@@ -398,6 +399,47 @@ describe("needsReload", () => {
   it("오류 상태에서는 .git은 보고 node_modules만 무시", () => {
     expect(needsReload(batch(".git", ".git\\HEAD"), "C:/repo", true)).toBe(true);
     expect(needsReload(batch("node_modules\\a.js"), "C:/repo", true)).toBe(false);
+  });
+
+  // 여러 저장소를 담은 작업 폴더에서 아무 변경에나 rev-parse를 되풀이하면 안 됩니다.
+  it("저장소가 아닌 상태에서는 감시 폴더의 .git 밖 이벤트를 무시", () => {
+    const noise = batch(
+      "a.md",
+      "sub\\deep\\b.js",
+      ".gitignore",
+      ".github\\x.yml",
+      "x.git",
+      "repoA",
+      "repoA\\.git",
+      "repoA\\.git\\index",
+      "node_modules\\p\\.git\\HEAD",
+    );
+    for (const path of noise) {
+      expect(needsReload([path], "C:/repo", true, true), path).toBe(false);
+    }
+    expect(needsReload([], "C:/repo", true, true)).toBe(false);
+  });
+  // git init으로 복구돼야 합니다. 배치에 감시 폴더가 있으면 이벤트가 넘친 것이라 다시 시도합니다.
+  it("저장소가 아닌 상태에서도 .git과 감시 폴더 자체는 다시 시도", () => {
+    for (const path of [...batch(".git", ".git\\HEAD", ".git\\refs\\heads"), EVENT]) {
+      expect(needsReload([path], "C:/repo", true, true), path).toBe(true);
+    }
+    expect(needsReload(batch("a.md", ".git\\config"), "c:\\Repo\\", true, true)).toBe(true);
+  });
+  // 링크 폴더는 이벤트가 실제 경로로 올 수 있어, 상대 경로를 알 수 없으면 .git이 든 경로만 봅니다.
+  it("저장소가 아닌 상태의 루트 밖 경로는 .git이 있을 때만", () => {
+    expect(needsReload(["\\\\?\\D:\\real\\a.md"], "C:/repo", true, true)).toBe(false);
+    expect(needsReload(["\\\\?\\D:\\real\\.gitignore"], "C:/repo", true, true)).toBe(false);
+    expect(needsReload(["\\\\?\\D:\\real\\.git\\HEAD"], "C:/repo", true, true)).toBe(true);
+  });
+  // timeout 같은 다른 오류는 원인이 풀렸는지 알 수 없어 기존처럼 일반 변경에도 다시 시도합니다.
+  it("다른 오류 상태에서는 일반 파일 변경에도 다시 시도", () => {
+    expect(needsReload(batch("a.md"), "C:/repo", true, false)).toBe(true);
+  });
+  // main.js는 이 상수로 "저장소 아님" 상태를 가려내므로 listError의 결과와 같아야 합니다.
+  it("NOT_REPO는 저장소가 아닐 때의 안내 문장", () => {
+    expect(NOT_REPO).toBe("git 저장소가 아닙니다");
+    expect(listError("fatal: not a git repository", 128)).toBe(NOT_REPO);
   });
 });
 
