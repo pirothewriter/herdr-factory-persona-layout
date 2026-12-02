@@ -1,6 +1,7 @@
 // factory-review의 표시 값 계산(view.js)을 앱 없이 검증한다. fixture는 모두 합성이다.
 import { describe, expect, it } from "vitest";
 import { titleLetters as filesTitleLetters } from "../mods/factory-files/browse.js";
+import { buildModel, projectEvidence } from "../mods/factory-review/evidence.js";
 import {
   REVIEW_ACCENT,
   REVIEW_INK,
@@ -145,6 +146,43 @@ describe("strengthLabel · 강도", () => {
 
   it("해석할 수 없는 값은 short가 아니다", () => {
     expect(strengthLabel("S2", "high").short).toBe(false);
+  });
+});
+
+describe("해소 반영 — 요약 칩과 카드가 모순되지 않는다", () => {
+  const judgments = [
+    { level: "L2", answer: "fix-then-merge", at: "01", findings: [{ sev: "P0", text: "A", status: "open" }, { sev: "P2", text: "Z", status: "open" }] },
+    { level: "L3", answer: "mergeable", at: "02", findings: [{ sev: "P0", text: "A", status: "fixed" }, { sev: "P1", text: "B", status: "deferred" }] },
+  ];
+  const t = { ...projectEvidence({ task: "3.4", check: { kind: "unit" }, judgments, attempts: [] }, { id: "3.4", title: "t", status: "completed", failures: 0 }) };
+
+  it("buildModel의 open P0는 0이고 칩도 P0 0", () => {
+    const m = buildModel({ source: "local-evidence", slug: "s", title: "t", tasks: [t], escalations: 0, notes: [] });
+    expect(m.stats.open).toEqual({ P0: 0, P1: 0, P2: 1 });
+    expect(summaryChips(m.stats)[1]).toEqual({ label: "P0 0 · P1 0 · P2 1", tone: "normal" });
+  });
+
+  it("접힌 카드의 첫 줄은 해소된 P0가 아니라 열린 지적, 해소 줄은 취소선", () => {
+    const c = cardLines(t, false);
+    expect(c.lines.map((l) => [l.text, l.status])).toEqual([["Z", "open"]]);
+    expect(c.more).toBe(2);
+    const all = cardLines(t, true).lines;
+    expect(all.map((l) => [l.text, l.status, l.strike, l.badge])).toEqual([
+      ["Z", "open", false, null],
+      ["A", "fixed", true, "해소"],
+      ["B", "deferred", false, "보류"],
+    ]);
+  });
+
+  it("정규화 전의 원본 findings(open → 같은 text fixed)를 받아도 카드가 같은 규칙을 쓴다", () => {
+    const raw = task([fd("P0", "open", "A"), fd("P1", "open", "Y"), fd("P0", "fixed", "A")]);
+    expect(cardLines(raw, true).lines.map((l) => [l.text, l.status])).toEqual([["Y", "open"], ["A", "fixed"]]);
+    expect(cardLines(raw, false).lines.map((l) => l.text)).toEqual(["Y"]);
+  });
+
+  it("open → fixed → 다시 open은 open이고, 다른 task의 같은 text는 영향이 없다", () => {
+    expect(cardLines(task([fd("P0", "open", "A"), fd("P0", "fixed", "A"), fd("P0", "open", "A")]), true).lines.map((l) => l.status)).toEqual(["open"]);
+    expect(cardLines(task([fd("P0", "open", "A", { task: "9.9" })]), true).lines.map((l) => l.status)).toEqual(["open"]);
   });
 });
 

@@ -211,14 +211,53 @@ describe("projectEvidence · findings", () => {
     const t = proj({
       judgments: [
         j("L2", "fix-then-merge", "01", { findings: [finding("P1", "먼저", "open", { file: "a.js", line: 3 })] }),
-        j("L3", "mergeable", "02", { findings: [finding("P1", "먼저", "fixed")] }),
+        j("L3", "mergeable", "02", { findings: [finding("P1", "먼저", "fixed"), finding("P2", "나중", "open", { file: "b.js", line: 4 })] }),
       ],
     });
+    // 같은 text는 마지막 판정의 상태 한 건으로 합쳐지고, 처음 위치를 유지한다(규칙 변경: 이전에는 두 건)
     expect(t.findings.map((f) => [f.text, f.status, f.level, f.task, f.origin])).toEqual([
-      ["먼저", "open", "L2", "1.1", "structured"],
       ["먼저", "fixed", "L3", "1.1", "structured"],
+      ["나중", "open", "L3", "1.1", "structured"],
     ]);
-    expect(t.findings[0]).toMatchObject({ file: "a.js", line: 3, at: "01" });
+    expect(t.findings[1]).toMatchObject({ file: "b.js", line: 4, at: "02" });
+  });
+
+  it("합성: 같은 text는 마지막 판정의 상태 한 건으로 합친다(처음 위치 유지)", () => {
+    const t = proj({
+      judgments: [
+        j("L2", "fix-then-merge", "01", { findings: [finding("P0", "A", "open"), finding("P1", "B", "open")] }),
+        j("L3", "mergeable", "02", { findings: [finding("P0", "A", "fixed"), finding("P1", "C", "deferred")] }),
+      ],
+    });
+    expect(t.findings.map((f) => [f.text, f.status, f.level])).toEqual([
+      ["A", "fixed", "L3"],
+      ["B", "open", "L2"],
+      ["C", "deferred", "L3"],
+    ]);
+  });
+
+  it("합성: open → fixed → 다시 open이면 open, open → deferred면 deferred, 다른 task는 독립", () => {
+    const t = proj({
+      judgments: [
+        j("L2", "x", "01", { findings: [finding("P0", "R"), finding("P1", "D")] }),
+        j("L2", "x", "02", { findings: [finding("P0", "R", "fixed"), finding("P1", "D", "deferred")] }),
+        j("L2", "x", "03", { findings: [finding("P0", "R", "open")] }),
+      ],
+    });
+    expect(t.findings.map((f) => [f.text, f.status])).toEqual([["R", "open"], ["D", "deferred"]]);
+    const other = projectEvidence(ev({ judgments: [j("L2", "x", "01", { findings: [finding("P0", "R")] })] }), { ...META, id: "1.2" });
+    expect(other.findings.map((f) => f.status)).toEqual(["open"]);
+  });
+
+  it("합성: 해소·보류가 반영된 task의 open 건수가 buildModel에서 줄어든다", () => {
+    const t = proj({
+      judgments: [
+        j("L2", "x", "01", { findings: [finding("P0", "A"), finding("P1", "B"), finding("P1", "D")] }),
+        j("L2", "x", "02", { findings: [finding("P0", "A", "fixed"), finding("P1", "D", "deferred")] }),
+      ],
+    });
+    const m = buildModel({ source: "local-evidence", slug: "s", title: "t", tasks: [t], escalations: 0, notes: [] });
+    expect(m.stats.open).toEqual({ P0: 0, P1: 1, P2: 0 });
   });
 
   it("합성: 무시한 지적 수를 dropped로 돌려준다", () => {
@@ -291,6 +330,28 @@ describe("extractFindings", () => {
     expect(sev("P3만 있음")).toEqual([]);
     expect(sev("p1 소문자")).toEqual([]);
     expect(sev("XP1 붙음 P10")).toEqual([]);
+  });
+
+  it("합성: note 폴백 — 부정·해소·보류 표현이 바로 뒤따르는 심각도 단어는 건너뛴다", () => {
+    /** @param {string} note */
+    const one = (note) => extractFindings({ level: "L2", note }, "1.1").findings.map((f) => [f.sev, f.text]);
+    expect(one("P0 없음. P1: 구분자")).toEqual([["P1", "P0 없음. P1: 구분자"]]);
+    expect(one("P0 없음")).toEqual([]);
+    expect(one("P0 해소")).toEqual([]);
+    expect(one("P0 0건")).toEqual([]);
+    expect(one("P1 보류")).toEqual([]);
+    expect(one("P0 해소, P1 보류, P2 사소")).toEqual([["P2", "P0 해소, P1 보류, P2 사소"]]);
+    expect(one("P0: 구분자 미거부")).toEqual([["P0", "P0: 구분자 미거부"]]);
+  });
+
+  it("합성: note 폴백 — 정상 P0/P1/P2와 여러 번 나올 때 첫 유효 단어", () => {
+    /** @param {string} note */
+    const sev = (note) => extractFindings({ level: "L2", note }, "1.1").findings.map((f) => f.sev);
+    expect(sev("P0 문제")).toEqual(["P0"]);
+    expect(sev("P1 문제")).toEqual(["P1"]);
+    expect(sev("P2 문제")).toEqual(["P2"]);
+    expect(sev("P0 없음, P2 있음, P1 있음")).toEqual(["P2"]);
+    expect(sev("P1 있음, P0 없음")).toEqual(["P1"]);
   });
 
   it("합성: 심각도 단어가 없으면 지적 없음", () => {

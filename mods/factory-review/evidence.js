@@ -136,7 +136,8 @@ export function extractFindings(judgment, task) {
   }
   const note = judgment.note;
   if (typeof note === "string") {
-    const m = /\bP[012]\b/.exec(note);
+    // "P0 없음"·"P0 해소"·"P0 0건"·"P1 보류"처럼 부정·해소·보류가 바로 뒤따르는 단어는 건너뛴다
+    const m = /\bP[012]\b(?!\s*(?:없음|해소|0건|보류))/.exec(note);
     if (m) {
       /** @type {Finding} */
       const f = { sev: /** @type {Severity} */ (m[0]), text: note, status: "open", task, level, origin: "note" };
@@ -145,6 +146,34 @@ export function extractFindings(judgment, task) {
     }
   }
   return { findings, dropped: 0 };
+}
+
+/**
+ * 한 task의 지적을 팩토리 review_findings와 같은 규칙으로 정규화한다: 같은 text의 구조화 지적은
+ * 마지막 판정의 상태·내용 한 건으로 합치고(처음 위치 유지), note 지적은 그대로 둔다. 입력 순서를 지킨다.
+ * @param {Finding[]} findings
+ * @returns {Finding[]}
+ */
+export function normalizeFindings(findings) {
+  /** @type {Finding[]} */
+  const out = [];
+  /** @type {Map<string, number>} */
+  const index = new Map();
+  for (const f of Array.isArray(findings) ? findings : []) {
+    if (!isRecord(f)) continue;
+    if (f.origin !== "structured") {
+      out.push(f);
+      continue;
+    }
+    const at = index.get(f.text);
+    if (at === undefined) {
+      index.set(f.text, out.length);
+      out.push(f);
+    } else {
+      out[at] = f;
+    }
+  }
+  return out;
 }
 
 /**
@@ -204,7 +233,7 @@ export function projectEvidence(json, meta) {
     strength: { required: strOrNull(root.required_strength), achieved: strOrNull(strength.achieved) },
     redGreen: redGreenOf(json, attempts),
     files: changedFiles.length,
-    findings,
+    findings: normalizeFindings(findings),
     rounds,
     changedFiles,
     dropped,
@@ -228,17 +257,12 @@ const compareIds = (a, b) => {
 };
 
 /**
- * 같은 task에서 이후 판정의 같은 text `fixed`가 해소하지 않은 구조화 open 지적만 센다.
+ * 정규화(마지막 판정이 상태를 정한다) 뒤에도 구조화 open인 지적만 센다.
  * @param {Finding[]} findings
  * @returns {Finding[]}
  */
 function openFindings(findings) {
-  return findings.filter(
-    (f, i) =>
-      f.origin === "structured" &&
-      f.status === "open" &&
-      !findings.some((g, k) => k > i && g.origin === "structured" && g.status === "fixed" && g.text === f.text),
-  );
+  return normalizeFindings(findings).filter((f) => f.origin === "structured" && f.status === "open");
 }
 
 /**

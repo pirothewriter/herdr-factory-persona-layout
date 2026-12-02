@@ -1,5 +1,6 @@
 // factory-review 화면이 그릴 표시 값을 계산한다(순수). herdr·gpui-kit·gpui-base를 import하지 않고 예외를 던지지 않는다.
 // 문구·구성은 확정 목업(06-mockup-review-v1.html)을 따른다. 타입은 evidence.js가 소유한다.
+import { normalizeFindings } from "./evidence.js";
 
 /** @typedef {import("./evidence.js").TaskReview} TaskReview */
 /** @typedef {import("./evidence.js").Finding} Finding */
@@ -146,7 +147,7 @@ function lineOf(f) {
  * @returns {{ head: { id: string, title: string, status: Stamp }, lines: FindingLine[], more: number, moreLabel: string }}
  */
 export function cardLines(task, expanded = false) {
-  const all = sortedFindings(task.findings).map(lineOf);
+  const all = sortedFindings(normalizeFindings(task.findings)).map(lineOf);
   const lines = expanded ? all : all.slice(0, 1);
   const more = expanded ? 0 : Math.max(0, all.length - 1);
   return {

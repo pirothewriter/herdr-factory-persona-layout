@@ -26,7 +26,7 @@ export function parseTasksMd(md) {
   for (const line of md.split(/\r?\n/)) {
     if (/^#{1,3} /.test(line)) {
       const m = /^### Task (\S+?):[ \t]*(.*)$/.exec(line);
-      if (m && /^\d+\.\d+$/.test(m[1])) {
+      if (m && /^\d+\.\d+$/.test(m[1]) && !tasks.some((t) => t.id === m[1])) {
         cur = { id: m[1], title: m[2].trim(), status: "pending", failures: 0 };
         tasks.push(cur);
       } else {
@@ -91,7 +91,16 @@ export function parseRuns(text) {
  * @returns {slug is string}
  */
 export function isSafeSlug(slug) {
-  return typeof slug === "string" && slug.length >= 1 && slug.length <= 120 && slug !== "." && !/[\s/\\:*?"<>|\x00-\x1f\x7f]|\.\./.test(slug);
+  return (
+    typeof slug === "string" &&
+    slug.length >= 1 &&
+    slug.length <= 120 &&
+    slug !== "." &&
+    !slug.endsWith(".") &&
+    !/[\s/\\:*?"<>|\x00-\x1f\x7f]|\.\./.test(slug) &&
+    !/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i.test(slug) &&
+    !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(slug)
+  );
 }
 
 /**

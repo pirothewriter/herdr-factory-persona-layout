@@ -84,6 +84,15 @@ describe("parseTasksMd 합성", () => {
     ]);
   });
 
+  it("같은 task id가 두 번 나오면 첫 번째만(순서 유지), 두 번째 블록의 Status는 읽지 않는다", () => {
+    const r = parseTasksMd("### Task 1.1: 첫\n**Status:** ✅\n### Task 1.2: b\n**Status:** 🔄\n### Task 1.1: 둘째\n**Status:** ⛔\n**Verify Failures:** 9\n### Task 1.3: c\n");
+    expect(r).toEqual([
+      { id: "1.1", title: "첫", status: "completed", failures: 0 },
+      { id: "1.2", title: "b", status: "in_progress", failures: 0 },
+      { id: "1.3", title: "c", status: "pending", failures: 0 },
+    ]);
+  });
+
   it("CRLF 줄바꿈을 처리하고 빈 입력·잘못된 타입은 빈 배열", () => {
     expect(parseTasksMd("### Task 1.1: a\r\n**Status:** ✅ completed\r\n")).toEqual([{ id: "1.1", title: "a", status: "completed", failures: 0 }]);
     expect(parseTasksMd("")).toEqual([]);
@@ -153,6 +162,18 @@ describe("isSafeSlug 합성", () => {
     for (const bad of ["a/b", "a\\b", "..", "a..b", "../x", "x/..", ".", "a b", " ", "a\tb", "a\nb", "a\0b", "a\x1fb", "a:b", "a*b", "a?b", 'a"b', "a<b", "a>b", "a|b", "a\x7fb"]) {
       expect(isSafeSlug(bad), JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it("Windows 예약 이름은 대소문자·확장자와 무관하게 거부하고, 비슷한 이름은 허용한다", () => {
+    for (const bad of ["CON", "con", "Prn", "AUX", "nul", "COM1", "com9", "LPT1", "lpt9", "con.txt", "NUL.tar.gz", "Com3.x"]) {
+      expect(isSafeSlug(bad), bad).toBe(false);
+    }
+    for (const ok of ["CONSOLE", "com0", "COM10", "LPT0", "xcon", "con-1", "a.con"]) expect(isSafeSlug(ok), ok).toBe(true);
+  });
+
+  it("끝이 .인 이름과 짝 없는 서로게이트를 거부한다", () => {
+    for (const bad of ["abc.", "a.b.", "a\ud800b", "\udc00", "ab\ud83d"]) expect(isSafeSlug(bad), JSON.stringify(bad)).toBe(false);
+    expect(isSafeSlug("a😀b")).toBe(true);
   });
 
   it("빈 문자열·너무 긴 값·문자열이 아닌 값을 거부한다", () => {
