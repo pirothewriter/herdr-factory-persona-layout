@@ -31,7 +31,7 @@ const DEFAULT_MODS = [
   "workspace-chrome", "workspace-status", "worktree",
 ];
 // 이 저장소가 제공하는 mod
-const OWN_MODS = ["factory-files", "factory-viewer", "factory-status", "factory-spaces", "factory-agents"];
+const OWN_MODS = ["factory-files", "factory-viewer", "factory-status", "factory-spaces", "factory-agents", "factory-review"];
 // 아직 main.js가 없어도 되는 mod. Task 2.4·2.5가 끝나면 여기서 지웁니다.
 const PENDING_MODS = /** @type {string[]} */ ([]);
 
@@ -100,6 +100,7 @@ describe("노드 구성", () => {
       "panel-body": "stack",
       viewer: "block",
       changes: "block",
+      review: "block",
       status: "row",
       "status-base": "block",
       "status-factory": "block",
@@ -171,11 +172,19 @@ describe("panel 표시", () => {
 
 describe("panel-body", () => {
   // 첫 화면은 뷰어이고 changes는 전환해서 봅니다.
-  it("active가 viewer인 stack이며 자식은 viewer·changes", () => {
+  it("active가 viewer인 stack이며 자식은 viewer·changes·review", () => {
     expect(byId("panel-body")).toMatchObject({ type: "stack", active: "viewer" });
-    expect(childIds("panel-body")).toEqual(["viewer", "changes"]);
+    expect(childIds("panel-body")).toEqual(["viewer", "changes", "review"]);
     expect(byId("viewer").content).toEqual({ mod: "factory-viewer", props: { calm: false } });
     expect(byId("changes").content).toEqual({ mod: "changes" });
+  });
+  // 리뷰 패널은 팩토리 폴더를 props로 받아 증거를 읽는다. 팩토리 경로가 문자열이 아니면 "factory prop 누락" 안내만 나온다.
+  it("review는 factory-review mod이고 factory 경로 문자열과 calm: false를 가짐", () => {
+    const content = byId("review").content;
+    expect(content?.mod).toBe("factory-review");
+    expect(typeof content?.props?.factory).toBe("string");
+    expect(content?.props?.factory).toMatch(/factory-herdr-custom-ui$/);
+    expect(content?.props?.calm).toBe(false);
   });
   // 앱은 `"header": "tabs"` 문자열을 거부해 layout 전체가 적용되지 않습니다(Phase 0 항목 12).
   it("header 키가 없음", () => {
@@ -297,7 +306,7 @@ describe("색 대비", () => {
 
 describe("calm 모드", () => {
   // calm은 mod props로 넘기며 기본은 꺼짐(false)이라 지금 화면이 그대로여야 합니다. 켤 때는 이 값만 true로 바꿉니다.
-  it.each(["files", "viewer", "status-factory", "spaces", "agents"])("%s는 calm: false를 명시", (id) => {
+  it.each(["files", "viewer", "status-factory", "spaces", "agents", "review"])("%s는 calm: false를 명시", (id) => {
     expect(byId(id).content?.props?.calm).toBe(false);
   });
 });

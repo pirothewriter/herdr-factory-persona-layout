@@ -220,6 +220,17 @@
                       "content": {
                         "mod": "changes"
                       }
+                    },
+                    {
+                      "id": "review",
+                      "type": "block",
+                      "content": {
+                        "mod": "factory-review",
+                        "props": {
+                          "calm": false,
+                          "factory": "C:\\Users\\Anchors\\workspace\\factory-herdr-custom-ui"
+                        }
+                      }
                     }
                   ]
                 }

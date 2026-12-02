@@ -64,14 +64,15 @@ describe("형식", () => {
 
 describe("교차 확인", () => {
   // 빈 섹션이나 빠진·중복된 동작은 아래의 개별 검사를 그냥 통과하므로 동작 집합을 정확히 고정합니다.
-  it("패널 토글, viewer 선택, changes 선택이 하나씩", async () => {
+  it("패널 토글, viewer·changes·review 선택이 하나씩", async () => {
     const found = await actions();
-    expect(found).toHaveLength(3);
+    expect(found).toHaveLength(4);
     expect(found).toEqual(
       expect.arrayContaining([
         { command: "layout.toggle", args: { id: "panel" } },
         { command: "layout.select", args: { stack: "panel-body", child: "viewer" } },
         { command: "layout.select", args: { stack: "panel-body", child: "changes" } },
+        { command: "layout.select", args: { stack: "panel-body", child: "review" } },
       ]),
     );
   });
