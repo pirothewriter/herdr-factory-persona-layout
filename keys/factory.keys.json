@@ -1,0 +1,7 @@
+{
+  "layout:factory": {
+    "ctrl-shift-j": "layout.toggle:panel",
+    "ctrl-shift-d": { "command": "layout.select", "args": { "stack": "panel-body", "child": "viewer" } },
+    "ctrl-shift-g": { "command": "layout.select", "args": { "stack": "panel-body", "child": "changes" } }
+  }
+}
