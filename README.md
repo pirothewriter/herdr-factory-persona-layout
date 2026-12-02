@@ -17,3 +17,52 @@ mods/<name>/          패널 (main.js, mod.json — gpui-kit JavaScript)
 | `npm run sync` | 설정 폴더로 복사. Herdr 기본 이름이나 직접 만든 이름과 겹치면 아무것도 쓰지 않고 실패 |
 
 Herdr 기본 layouts·mods는 읽기 전용입니다(매 시작마다 덮어써짐). 고치려면 `herdr-app do mod.clone '{"name":"files","as":"my-files"}'`로 복제한 뒤 복제본을 이 저장소로 옮겨 작업합니다. 형식은 설정 폴더의 `AGENTS.md`·`herdr.d.ts`·`gpui-kit.d.ts`가 기준입니다.
+
+## factory layout
+
+herdr 소프트웨어 팩토리용 화면입니다. 왼쪽에 spaces·agents·파일 탐색기, 가운데 터미널, 오른쪽에 md/html 뷰어·변경·리뷰 패널, 아래에 상태바를 둡니다. Persona 5 풍 코랄 팔레트이고 글꼴은 PP Fraktion Mono입니다(없으면 앱 기본 글꼴로 대체됩니다).
+
+| 파일 | 역할 |
+|---|---|
+| `layouts/factory.json` | 창 전체 구성 (`panel-body`에 `viewer`·`changes`·`review` 탭) |
+| `mods/factory-spaces`, `mods/factory-agents` | 기본 `spaces`·`agents`는 매 시작마다 덮어써지므로 복제해 도장·콜링카드 룩을 입힌 것 |
+| `mods/factory-files` | 팩토리 문서 탐색기 (md/html 클릭 → 뷰어, html은 브라우저) |
+| `mods/factory-viewer` | md 뷰어. 헤더 버튼으로 `changes`·`review` 탭 전환 |
+| `mods/factory-review` | 팩토리 리뷰 증거(`logs/evidence`, `03-tasks.md`, 오늘 런 로그)를 읽어 판정·지적을 보여주는 읽기 전용 패널 |
+| `mods/factory-status` | 상태바의 팩토리 진행 표시 |
+| `keys/factory.keys.json` | 단축키 제안 (아래 "단축키") |
+
+### 적용
+
+```
+npm run apply:factory            # 복사 대상을 보여 주고 y/N을 묻습니다
+npm run apply:factory -- --dry   # 보여 주기만 하고 쓰지 않습니다
+npm run apply:factory -- --yes   # 확인 없이 적용
+```
+
+`apply:factory`는 복사 대상(`layouts/factory.*`, `mods/factory-*`)을 보여 준 뒤 `npm run sync`를 실행합니다. sync는 저장소의 다른 mods·layouts도 함께 복사하고, 설정 폴더에 같은 이름이 이미 있는데 이 저장소가 쓴 것이 아니면 아무것도 쓰지 않고 실패합니다. 실제 설정 폴더(`~/.config/herdr-app`)에 쓰므로 먼저 `HERDR_APP_HOME`을 임시 폴더로 지정해 시험할 수 있습니다. 설정 폴더가 없으면 앱을 한 번 실행하세요.
+
+적용한 뒤 앱에서 `factory` layout을 고릅니다.
+
+### 설정 값 확인
+
+`layouts/factory.json`의 `factory-review`·`factory-status` `props.factory`는 팩토리 저장소의 절대 경로(`C:\Users\Anchors\workspace\factory-herdr-custom-ui`)입니다. 다른 위치나 PC에서는 이 값을 고쳐야 리뷰·상태 패널이 데이터를 읽습니다.
+
+### 단축키
+
+`keys/factory.keys.json`의 `layout:factory` 섹션을 설정 폴더의 `keys.json`에 **직접 합치세요**(자동 병합하지 않습니다).
+
+| 키 | 동작 |
+|---|---|
+| `ctrl-shift-j` | 오른쪽 패널 열기·닫기 |
+| `ctrl-shift-d` | 뷰어 탭 |
+| `ctrl-shift-g` | 변경 탭 |
+| `ctrl-shift-r` | 리뷰 탭 |
+
+### 알려진 한계
+
+- git 저장소가 아닌 폴더와 원격 space는 지원하지 않습니다.
+- 리뷰 패널의 데이터 원천은 팩토리 로컬 증거뿐입니다(GitHub PR 원천은 구조만 있고 미구현).
+- 사람 대기(lit) 표시는 팩토리가 대기 이벤트를 남길 때만 나타납니다.
+- 지적 건수는 구조화된 `findings`만 셉니다. 이전 note는 원문 한 건으로 표시되고 건수·판정에는 들어가지 않습니다.
+- 마지막 리뷰 판정이 fix-then-merge면 완료된 task도 BLOCKED로 표시됩니다.
