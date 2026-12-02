@@ -1,0 +1,6 @@
+{"ts": "2026-12-02T10:37:22+09:00", "event": "loop_start", "loop": "intake", "slug": "20261202-herdr-커스텀-UI-레이아웃-제안"}
+{"ts": "2026-12-02T10:37:29+09:00", "event": "judge", "question": "intake-type", "type": "choice", "answer": "feature", "p": 0.6, "verdict": "escalate", "latency_ms": 6188, "provider": "claude", "model": "haiku", "fallback_used": true, "est_input_tokens": 352}
+{"ts": "2026-12-02T10:37:37+09:00", "event": "judge", "question": "intake-risk", "type": "choice", "answer": "medium", "p": 0.6, "verdict": "escalate", "latency_ms": 6781, "provider": "claude", "model": "haiku", "fallback_used": true, "est_input_tokens": 306}
+{"ts": "2026-12-02T10:40:36+09:00", "event": "loop_end", "loop": "intake", "slug": "20261202-herdr-커스텀-UI-레이아웃-제안", "type": "feature", "risk": "medium", "promoted": true}
+{"ts": "2026-12-02T10:40:49+09:00", "event": "loop_start", "loop": "plan", "slug": "20261202-herdr-커스텀-UI-레이아웃-제안"}
+{"ts": "2026-12-02T10:44:23+09:00", "event": "loop_end", "loop": "plan", "slug": "20261202-herdr-커스텀-UI-레이아웃-제안", "step": "brainstorm"}
