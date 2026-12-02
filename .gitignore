@@ -1,5 +1,6 @@
 node_modules/
 *.error
+.idea/
 
 # herdr-app check가 mod 폴더에 만드는 파일
 mods/**/jsconfig.json
