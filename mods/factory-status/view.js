@@ -1,13 +1,24 @@
 // factory-status의 읽기 순서와 표시 문구. 파일 읽기는 주입받아 vitest에서 바로 검사한다.
-import { activeLoops, parseRunLog, taskCounts } from "./model.js";
+import { activeLoops, countFactoryWorktrees, parseRunLog, parseWorktrees, summarize, taskCounts } from "./model.js";
 
 /** @typedef {import("./model.js").ActiveLoop} ActiveLoop */
 /** @typedef {import("./model.js").TaskCounts} TaskCounts */
+/** @typedef {import("./model.js").Worktree} Worktree */
+/** @typedef {Pick<import("./model.js").Summary, "gate" | "escalation" | "waiting" | "evidence">} LogFacts */
 /**
  * @typedef {object} StatusResult
  * @property {{ loop: ActiveLoop | null, tasks: TaskCounts | null }} summary
  * @property {{ log: "missing" | "tooBig" | "error" | null, tasks: "missing" | "tooBig" | "error" | "badSlug" | null }} sourceErrors
+ * @property {LogFacts | null} facts 로그를 읽지 못하면 null(0건과 구별)
  */
+/**
+ * @typedef {object} Live 로그와 따로 갱신되는 값
+ * @property {{ status: string }[]} agents
+ * @property {Worktree[] | "error" | null} worktrees null은 target이 없거나 아직 읽기 전
+ * @property {boolean} showBlocked
+ * @property {boolean} watchFailed
+ */
+/** @typedef {{ text: string, alert: boolean }} BarItem */
 
 /**
  * bin/run-log가 파일 이름을 정하는 방식과 같게 로컬 날짜를 쓴다.
@@ -16,6 +27,14 @@ import { activeLoops, parseRunLog, taskCounts } from "./model.js";
 export function logFileName(now) {
   const two = (/** @type {number} */ n) => String(n).padStart(2, "0");
   return `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}.jsonl`;
+}
+
+/**
+ * summarize의 today. 로그 ts와 비교하므로 로컬 날짜 `YYYY-MM-DD`다.
+ * @param {Date} now
+ */
+export function localDate(now) {
+  return logFileName(now).replace(/^(\d{4})(\d{2})(\d{2})\.jsonl$/, "$1-$2-$3");
 }
 
 /**
@@ -51,13 +70,20 @@ const failure = (error) => (String(error).includes("exceeds 1 MiB") ? "tooBig" :
 export async function loadStatus(read, factory, now) {
   const root = factory.replaceAll("\\", "/").replace(/\/+$/, "");
   /** @type {StatusResult} */
-  const result = { summary: { loop: null, tasks: null }, sourceErrors: { log: null, tasks: null } };
+  const result = { summary: { loop: null, tasks: null }, sourceErrors: { log: null, tasks: null }, facts: null };
   const { summary, sourceErrors } = result;
 
   try {
     const log = await read(`${root}/logs/runs/${logFileName(now)}`);
     if (log === null) sourceErrors.log = "missing";
-    else summary.loop = latestActive(activeLoops(parseRunLog(log)));
+    else {
+      const events = parseRunLog(log);
+      summary.loop = latestActive(activeLoops(events));
+      const { gate, escalation, waiting, evidence } = summarize({
+        events, tasksMd: "", agents: [], worktrees: [], today: localDate(now),
+      });
+      result.facts = { gate, escalation, waiting, evidence };
+    }
   } catch (e) {
     sourceErrors.log = failure(e);
   }
@@ -77,6 +103,34 @@ export async function loadStatus(read, factory, now) {
   return result;
 }
 
+/**
+ * ts는 run-log가 로컬 시간으로 쓰므로 문자열의 시:분을 그대로 보인다.
+ * @param {string | undefined} ts
+ */
+const clock = (ts) => /T(\d{2}:\d{2})/.exec(ts ?? "")?.[1] ?? "--:--";
+
+const REASON_MAX = 24;
+/**
+ * 로그의 자유 문장을 한 줄 REASON_MAX자로 줄인다.
+ * @param {string | null} value
+ */
+const clip = (value) => {
+  const chars = [...(value ?? "").replace(/\s+/g, " ").trim()];
+  return chars.length > REASON_MAX ? `${chars.slice(0, REASON_MAX).join("")}…` : chars.join("");
+};
+
+/**
+ * @param {string} label
+ * @param {number} count
+ * @param {(string | null)[]} detail
+ * @param {string | undefined} ts
+ */
+const counted = (label, count, detail, ts) => {
+  const head = `${label} 오늘 ${count}건`;
+  if (ts === undefined) return head;
+  return [head, "· 마지막", detail.map(clip).filter(Boolean).join("/"), clock(ts)].filter(Boolean).join(" ");
+};
+
 const LOG_TEXT = { missing: "오늘 로그 없음", tooBig: "로그를 읽지 못함(크기)", error: "로그를 읽지 못함" };
 const TASKS_TEXT = {
   missing: "task 없음",
@@ -86,17 +140,74 @@ const TASKS_TEXT = {
 };
 
 /**
- * 상태바에 왼쪽부터 놓을 문구들.
- * @param {StatusResult} result
+ * loop·task 문구.
+ * @param {Pick<StatusResult, "summary" | "sourceErrors">} result
  * @returns {string[]}
  */
 export function statusParts({ summary: { loop, tasks }, sourceErrors }) {
   if (sourceErrors.log) return [LOG_TEXT[sourceErrors.log]];
   if (!loop) return ["활성 loop 없음"];
-  // ts는 run-log가 로컬 시간으로 쓰므로 문자열의 시:분을 그대로 보인다.
-  const time = /T(\d{2}:\d{2})/.exec(loop.lastTs)?.[1] ?? "--:--";
+  const time = clock(loop.lastTs);
   const task = sourceErrors.tasks
     ? TASKS_TEXT[sourceErrors.tasks]
     : tasks && tasks.total > 0 ? `task ${tasks.completed}/${tasks.total}` : TASKS_TEXT.missing;
   return [`loop ${loop.loop} (마지막 이벤트 ${time})`, task];
+}
+
+/**
+ * 상태바에 왼쪽부터 놓을 항목. 좁으면 오른쪽부터 잘리므로 순서가 곧 우선순위다.
+ * @param {StatusResult} result
+ * @param {Live} live
+ * @returns {BarItem[]}
+ */
+export function barItems(result, { agents, worktrees, showBlocked, watchFailed }) {
+  /** @type {BarItem[]} */
+  const items = [];
+  const add = (/** @type {string} */ text, alert = false) => items.push({ text, alert });
+  const { facts } = result;
+
+  if (watchFailed) add("자동 갱신 중단");
+  for (const part of statusParts(result)) add(part);
+  if (facts) {
+    const { waiting, gate, escalation, evidence } = facts;
+    if (waiting.state === "waiting") add(`대기 중: ${waiting.loop} ${clock(waiting.since)}`, true);
+    add(counted("gate", gate.count, [gate.last?.gate ?? null, gate.last?.reason ?? null], gate.last?.ts));
+    add(counted("escalation", escalation.count, [escalation.last?.reason ?? null], escalation.last?.ts));
+    const other = evidence.other > 0 ? ` · 기타 ${evidence.other}` : "";
+    add(`증거 pass ${evidence.pass} · fail ${evidence.fail}${other}`);
+  }
+  const herdr = summarize({ events: [], tasksMd: "", agents, worktrees: [], today: "" }).agents;
+  const blocked = showBlocked ? ` · ${herdr.blocked} blocked` : "";
+  add(`herdr agents ${herdr.working} working / ${herdr.total}${blocked}`);
+  if (worktrees === "error") add("factory worktree 읽지 못함");
+  else if (worktrees) add(`factory worktree ${countFactoryWorktrees(worktrees)}`);
+  // 알림이 아닌 빈 정보라 가장 먼저 잘리게 맨 끝에 둔다.
+  if (facts?.waiting.state === "unknown") add("대기 정보 없음");
+  return items;
+}
+
+const WORKTREE_INTERVAL_MS = 30_000;
+
+/**
+ * 로그가 바뀔 때마다 git을 띄우지 않게 간격을 둔다.
+ * @param {number | null} lastAt 마지막으로 실행한 시각(ms)
+ * @param {number} now
+ */
+export function shouldRefreshWorktrees(lastAt, now) {
+  return lastAt === null || now - lastAt >= WORKTREE_INTERVAL_MS;
+}
+
+/**
+ * target의 worktree 목록. reject하지 않고 실패는 "error"다.
+ * @param {(command: string, args: string[], options: { cwd: string, timeout: number }) => Promise<{ code: number, stdout: string }>} run
+ * @param {string} target
+ * @returns {Promise<Worktree[] | "error">}
+ */
+export async function loadWorktrees(run, target) {
+  try {
+    const { code, stdout } = await run("git", ["worktree", "list", "--porcelain"], { cwd: target, timeout: 10000 });
+    return code === 0 ? parseWorktrees(stdout) : "error";
+  } catch {
+    return "error";
+  }
 }

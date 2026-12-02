@@ -1,6 +1,8 @@
 // factory-status의 읽기 순서와 표시 문구는 앱 안에서만 그려지므로, 앱 API를 주입 함수로 바꿔 여기서 검사합니다.
 import { describe, expect, it } from "vitest";
-import { isSafeSlug, latestActive, loadStatus, logFileName, statusParts } from "../mods/factory-status/view.js";
+import {
+  barItems, isSafeSlug, latestActive, loadStatus, loadWorktrees, localDate, logFileName, shouldRefreshWorktrees, statusParts,
+} from "../mods/factory-status/view.js";
 
 const NOW = new Date(2026, 0, 5, 12, 0, 0);
 const LOG = "C:/f/logs/runs/20260105.jsonl";
@@ -128,5 +130,158 @@ describe("loadStatus", () => {
     const result = await loadStatus(io.read, "C:/f", NOW);
     expect(io.reads).toEqual([LOG]);
     expect(statusParts(result)).toEqual(["loop plan (마지막 이벤트 09:00)", "task를 읽지 않음(slug 형식)"]);
+  });
+});
+
+/** @param {string} path @param {string} branch */
+const worktree = (path, branch) => ({ path, branch: `refs/heads/${branch}` });
+
+/** @type {import("../mods/factory-status/view.js").Live} */
+const IDLE = { agents: [], worktrees: null, showBlocked: false, watchFailed: false };
+
+/** @param {Record<string, unknown>[]} events */
+const loaded = (events) => loadStatus(fake({ [LOG]: jsonl(events), [tasksPath("a")]: TASKS }).read, "C:/f", NOW);
+
+/** @param {string} hhmm @param {string} event @param {Record<string, unknown>} fields */
+const rec = (hhmm, event, fields) => ({ ts: `2026-01-05T${hhmm}:00+09:00`, event, ...fields });
+
+/** @param {Awaited<ReturnType<typeof loadStatus>>} result */
+const texts = (result, live = IDLE) => barItems(result, live).map((i) => i.text);
+
+describe("localDate", () => {
+  // summarize의 today는 로그 ts 앞 10자와 비교합니다. UTC로 만들면 하루 경계에서 gate·escalation 건수가 어긋납니다.
+  it("로컬 날짜를 0으로 채운 YYYY-MM-DD", () => {
+    expect(localDate(new Date(2026, 0, 5, 0, 30))).toBe("2026-01-05");
+    expect(localDate(new Date(2026, 11, 31, 23, 30))).toBe("2026-12-31");
+  });
+});
+
+describe("barItems", () => {
+  // 좁아지면 오른쪽부터 잘리므로 순서가 곧 우선순위입니다.
+  it("중요한 순서로 놓고 대기 중만 알림으로 표시", async () => {
+    const result = await loaded([
+      ev("09:00", "execute", "a"),
+      rec("09:10", "gate_block", { gate: "push", reason: "직접 push" }),
+      rec("09:20", "gate_block", { gate: "merge", reason: "사람만" }),
+      rec("09:30", "escalation", { to: "human", reason: "flaky" }),
+      rec("09:31", "escalation", { to: "L2", reason: "무시" }),
+      rec("09:40", "verify", { slug: "a", task: "1.1", expect: "green", result: "pass" }),
+      rec("09:41", "verify", { slug: "a", task: "1.2", expect: "green", result: "fail" }),
+      rec("09:42", "verify", { slug: "a", task: "1.3", expect: "red", result: "pass" }),
+      rec("09:50", "human_wait", { loop: "plan", slug: "a" }),
+    ]);
+    const items = barItems(result, {
+      agents: [{ status: "working" }, { status: "blocked" }, { status: "idle" }],
+      worktrees: [worktree("C:/r", "main"), worktree("C:/w", "factory/a")],
+      showBlocked: false,
+      watchFailed: false,
+    });
+    expect(items.map((i) => i.text)).toEqual([
+      "loop execute (마지막 이벤트 09:00)",
+      "task 2/3",
+      "대기 중: plan 09:50",
+      "gate 오늘 2건 · 마지막 merge/사람만 09:20",
+      "escalation 오늘 1건 · 마지막 flaky 09:30",
+      "증거 pass 1 · fail 1",
+      "herdr agents 1 working / 3",
+      "factory worktree 1",
+    ]);
+    expect(items.filter((i) => i.alert).map((i) => i.text)).toEqual(["대기 중: plan 09:50"]);
+  });
+  // 대기 이벤트가 없는 것은 알림이 아니며, 가장 먼저 잘려도 되는 정보입니다.
+  it("대기 이벤트가 없으면 알림 없는 '정보 없음'을 맨 끝에 표시", async () => {
+    const items = barItems(await loaded([ev("09:00", "execute", "a")]), { ...IDLE, worktrees: [] });
+    expect(items.at(-1)).toEqual({ text: "대기 정보 없음", alert: false });
+    expect(items.map((i) => i.text)).toEqual([
+      "loop execute (마지막 이벤트 09:00)", "task 2/3", "gate 오늘 0건", "escalation 오늘 0건",
+      "증거 pass 0 · fail 0", "herdr agents 0 working / 0", "factory worktree 0", "대기 정보 없음",
+    ]);
+  });
+  // 대기가 풀린 상태(none)는 '정보 없음'과 달리 아무것도 보이지 않습니다.
+  it("대기가 해소되면 대기 표시 없음", async () => {
+    const result = await loaded([
+      rec("09:00", "human_wait", { loop: "plan", slug: "a" }),
+      rec("09:10", "human_resume", { loop: "plan", slug: "a" }),
+    ]);
+    expect(texts(result).filter((t) => t.startsWith("대기"))).toEqual([]);
+  });
+  // 어제 기록은 '오늘 N건'에 넣지 않습니다. today 형식이 틀리면 0건이 됩니다.
+  it("gate·escalation은 오늘 것만 셈", async () => {
+    const old = { ts: "2026-01-04T23:59:00+09:00", event: "gate_block", gate: "x" };
+    const result = await loaded([old, rec("00:10", "gate_block", { gate: "push" })]);
+    expect(texts(result)).toContain("gate 오늘 1건 · 마지막 push 00:10");
+  });
+  // 긴 사유 하나가 뒤 표시를 전부 밀어내지 않아야 합니다.
+  it("긴 사유는 24자로 줄이고 줄바꿈을 없앰, 없는 필드는 생략", async () => {
+    const result = await loaded([
+      rec("09:00", "gate_block", { gate: "push", reason: `가나\n${"다".repeat(40)}` }),
+      rec("09:01", "escalation", { to: "human" }),
+    ]);
+    expect(texts(result)).toContain(`gate 오늘 1건 · 마지막 push/가나 ${"다".repeat(21)}… 09:00`);
+    expect(texts(result)).toContain("escalation 오늘 1건 · 마지막 09:01");
+  });
+  // 경계: 24자는 그대로 두어야 합니다.
+  it("24자 사유는 줄이지 않음", async () => {
+    const reason = "라".repeat(24);
+    const result = await loaded([rec("09:00", "escalation", { to: "human", reason })]);
+    expect(texts(result)).toContain(`escalation 오늘 1건 · 마지막 ${reason} 09:00`);
+  });
+  // flaky 등은 pass·fail 어느 쪽으로도 보이면 안 됩니다.
+  it("그 밖의 증거 결과는 기타로 표시", async () => {
+    const result = await loaded([rec("09:00", "verify", { slug: "a", task: "1", expect: "green", result: "flaky" })]);
+    expect(texts(result)).toContain("증거 pass 0 · fail 0 · 기타 1");
+  });
+  // blocked 수는 기본 상태바와 겹치므로 켠 경우에만 보입니다.
+  it("showBlocked일 때만 blocked 수", async () => {
+    const live = { ...IDLE, agents: [{ status: "blocked" }], showBlocked: true };
+    expect(texts(await loaded([]), live)).toContain("herdr agents 0 working / 1 · 1 blocked");
+  });
+  // 로그 오류는 로그에서 온 표시만 지우고 나머지 원천은 남깁니다. 0건으로 보이면 안 됩니다.
+  it("로그가 없거나 읽지 못해도 agents·worktree는 유지", async () => {
+    /** @type {import("../mods/factory-status/view.js").Live} */
+    const live = { ...IDLE, worktrees: "error" };
+    /** @type {[Record<string, Error>, string][]} */
+    const cases = [[{}, "오늘 로그 없음"], [{ [LOG]: tooBig }, "로그를 읽지 못함(크기)"]];
+    for (const [files, first] of cases) {
+      const result = await loadStatus(fake(files).read, "C:/f", NOW);
+      expect(texts(result, live)).toEqual([first, "herdr agents 0 working / 0", "factory worktree 읽지 못함"]);
+    }
+  });
+  // 활성 loop가 없어도 오늘의 gate·증거는 알 수 있어야 합니다.
+  it("활성 loop가 없어도 로그 기반 표시는 유지", async () => {
+    const result = await loaded([rec("09:00", "gate_block", { gate: "push" })]);
+    expect(texts(result).slice(0, 2)).toEqual(["활성 loop 없음", "gate 오늘 1건 · 마지막 push 09:00"]);
+  });
+  // 갱신이 멈춘 경고가 잘리면 낡은 값을 현재 값으로 읽게 됩니다.
+  it("자동 갱신 중단은 맨 앞", async () => {
+    expect(texts(await loaded([]), { ...IDLE, watchFailed: true })[0]).toBe("자동 갱신 중단");
+  });
+});
+
+describe("loadWorktrees", () => {
+  // target 폴더에서 읽기 전용 명령만, 시간 제한을 두고 실행해야 합니다.
+  it("target에서 git worktree list를 실행해 파싱", async () => {
+    /** @type {unknown[]} */
+    const calls = [];
+    const list = await loadWorktrees(async (command, args, options) => {
+      calls.push([command, args, options]);
+      return { code: 0, stdout: "worktree C:/r\nbranch refs/heads/factory/a\n", stderr: "" };
+    }, "C:\\r");
+    expect(calls).toEqual([["git", ["worktree", "list", "--porcelain"], { cwd: "C:\\r", timeout: 10000 }]]);
+    expect(list).toEqual([worktree("C:/r", "factory/a")]);
+  });
+  // 실패를 worktree 0개로 보이면 안 됩니다.
+  it("reject와 0이 아닌 종료 코드는 error", async () => {
+    expect(await loadWorktrees(async () => ({ code: 128, stdout: "", stderr: "not a repo" }), "C:/x")).toBe("error");
+    expect(await loadWorktrees(async () => { throw new Error("no git"); }, "C:/x")).toBe("error");
+  });
+});
+
+describe("shouldRefreshWorktrees", () => {
+  // 런 중에는 로그가 자주 바뀌므로 그때마다 git을 띄우지 않습니다.
+  it("처음이거나 30초가 지났을 때만", () => {
+    expect(shouldRefreshWorktrees(null, 0)).toBe(true);
+    expect(shouldRefreshWorktrees(1000, 30999)).toBe(false);
+    expect(shouldRefreshWorktrees(1000, 31000)).toBe(true);
   });
 });
