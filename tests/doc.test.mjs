@@ -1,6 +1,6 @@
 // 뷰어의 문서 표시 보조(자르기·링크 허용·선택 읽기) 순수 로직 검사
 import { describe, expect, it } from "vitest";
-import { isCalm, isOpenableLink, needsReload, normalizePath, parentDir, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
+import { headerButtons, isCalm, isOpenableLink, needsReload, normalizePath, parentDir, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
 import { normalizePath as treeNormalizePath } from "../mods/factory-files/tree.js";
 
 const SEED = Number(process.env.FACTORY_SEED ?? 20261202);
@@ -291,5 +291,14 @@ describe("isCalm", () => {
   it("props.calm이 true일 때만 켜진다", () => {
     expect(isCalm({ calm: true })).toBe(true);
     for (const given of [undefined, null, {}, { calm: false }, { calm: "true" }, { calm: 1 }]) expect(isCalm(given)).toBe(false);
+  });
+});
+
+describe("headerButtons", () => {
+  it("changes·review 두 버튼을 이 순서로, panel-body 스택 선택 인자와 함께 돌려준다", () => {
+    expect(headerButtons()).toEqual([
+      { label: "changes", id: "factory-viewer-changes", args: { stack: "panel-body", child: "changes" } },
+      { label: "review", id: "factory-viewer-review", args: { stack: "panel-body", child: "review" } },
+    ]);
   });
 });

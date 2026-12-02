@@ -109,3 +109,16 @@ export function needsReload(paths, file) {
 export function isCalm(given) {
   return given?.calm === true;
 }
+
+/**
+ * 헤더 버튼: 레이블, 요소 id, `layout.select` 인자. child는 layouts/factory.json의 child id와 같아야 한다.
+ *
+ * @returns {{label: string, id: string, args: {stack: string, child: string}}[]}
+ */
+export function headerButtons() {
+  return ["changes", "review"].map((child) => ({
+    label: child,
+    id: `factory-viewer-${child}`,
+    args: { stack: "panel-body", child },
+  }));
+}
