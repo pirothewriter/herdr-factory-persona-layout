@@ -211,7 +211,8 @@ export default class FactoryViewer extends View {
         .on_click(() => { run("layout.select", { stack: "panel-body", child: "changes" }); })
         .child("changes"));
 
-    const file = path === null ? null : h_flex().flex_none().h(42).px(12).gap(8).items_center()
+    // 탭 띠(VIEWER) 바로 아래에 붙어 보이지 않게 파일 띠를 키워 이름 위아래에 여백을 둔다.
+    const file = path === null ? null : h_flex().flex_none().h(54).px(12).gap(8).items_center()
       .bg(BAND).text_color(BAND_TEXT).border_b_1().border_color(border)
       .when(!calm, (el) => el.child(image(SLASH_SHAPE).flex_none().w(10).h(32)))
       .child(v_flex().flex_1().min_w(0)
