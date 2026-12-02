@@ -1,6 +1,33 @@
 {
   "id": "root",
   "type": "row",
+  "theme": "ink",
+  "font": "PP Fraktion Mono",
+  "colors": {
+    "background": "#0f1114",
+    "surface": "#1b1e23",
+    "canvas": "#15171b",
+    "chrome": "#1b1e23",
+    "popover": "#23272d",
+    "raised": "#2b3037",
+    "hover": "#2b3037",
+    "selected": "#432725",
+    "border": "#373d45",
+    "input": "#c8645c",
+    "foreground": "#d9d6cd",
+    "muted": "#b4bac2",
+    "dim": "#9aa1aa",
+    "accent": "#e08a82",
+    "accent_foreground": "#15171b",
+    "solid": "#a14139",
+    "solid_foreground": "#f2eee4",
+    "selection": "#5a3330",
+    "working": "#d8b85a",
+    "blocked": "#eea59d",
+    "done": "#6dbb92",
+    "idle": "#9aa1aa",
+    "unknown": "#9aa1aa"
+  },
   "titlebar": "none",
   "traffic_lights": [
     12,
@@ -25,6 +52,11 @@
       "min": 44,
       "max": 480,
       "background": "chrome",
+      "radius": 0,
+      "border": {
+        "width": 3,
+        "color": "input"
+      },
       "resizable": false,
       "children": [
         {
@@ -121,15 +153,15 @@
                 "tab": "active",
                 "pane": {
                   "gap": 8,
-                  "radius": 10,
+                  "radius": 0,
                   "background": "background",
                   "lone": true,
                   "border": {
-                    "width": 1,
+                    "width": 3,
                     "color": "border"
                   },
                   "focus": {
-                    "width": 1,
+                    "width": 3,
                     "color": "accent"
                   },
                   "header": {
@@ -146,6 +178,11 @@
             {
               "id": "panel",
               "type": "column",
+              "radius": 0,
+              "border": {
+                "width": 3,
+                "color": "input"
+              },
               "size": {
                 "px": 420
               },

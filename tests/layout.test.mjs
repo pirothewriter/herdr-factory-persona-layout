@@ -225,3 +225,97 @@ describe("mod 폴더", () => {
     expect(PENDING_MODS.filter(hasMain)).toEqual([]);
   });
 });
+
+const look = /** @type {{ font?: string, theme?: string, colors?: Record<string, string> }} */ (/** @type {unknown} */ (layoutJson));
+const colors = look.colors ?? {};
+
+// theme() 색 이름 중 ansi0..15를 뺀 전부(types/herdr.d.ts의 theme() 설명).
+// 하나라도 빠지면 기본 테마 값이 섞여 아래 대비 계산이 실제 화면을 보장하지 못합니다.
+const COLOR_NAMES = [
+  "background", "surface", "canvas", "chrome", "popover", "raised", "hover", "selected", "border", "input",
+  "foreground", "muted", "dim", "accent", "accent_foreground", "solid", "solid_foreground", "selection",
+  "working", "blocked", "done", "idle", "unknown",
+];
+
+/** @param {string} hex @returns {number[]} */
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+/** WCAG 상대 휘도 @param {number[]} c */
+const luminance = (c) => {
+  const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+/** @param {number[]} a @param {number[]} b */
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+describe("룩", () => {
+  // 글꼴 이름이 빠지거나 틀리면 앱은 오류 없이 JetBrains Mono로 대체해 조용히 틀립니다.
+  it("루트에 터미널 글꼴, 어두운 테마, colors", () => {
+    expect(look.font).toBe("PP Fraktion Mono");
+    expect(look.theme).toBe("ink");
+    expect(look.colors).toBeDefined();
+  });
+  // #rrggbb가 아닌 값은 layout이 거부되거나 mod의 색 메서드가 받지 못합니다.
+  // ansi 색은 터미널 프로그램 출력용이라 덮지 않습니다.
+  it("colors는 정해진 theme 색 이름 전부이며 값은 #rrggbb", () => {
+    expect(Object.keys(colors).sort()).toEqual([...COLOR_NAMES].sort());
+    for (const [name, value] of Object.entries(colors)) expect(value, name).toMatch(/^#[0-9a-f]{6}$/);
+  });
+  // 색 조정은 루트 colors 한 곳에서만 하도록 합니다. 앱은 루트의 룩만 적용합니다.
+  it("룩 설정은 루트에만 있고 노드 색은 theme 색 이름", () => {
+    for (const n of nodes.slice(1)) {
+      for (const key of ["font", "theme", "colors"]) expect(Object.keys(n), n.id).not.toContain(key);
+    }
+    expect(JSON.stringify({ ...layoutJson, colors: undefined })).not.toMatch(/"#[0-9a-fA-F]{6}/);
+  });
+});
+
+describe("색 대비", () => {
+  const BACKGROUNDS = ["background", "canvas", "chrome", "surface", "popover", "raised", "hover", "selected"];
+  const TEXTS = ["foreground", "muted", "dim", "accent", "working", "blocked", "done", "idle", "unknown"];
+  const PAIRS = [
+    ...TEXTS.flatMap((text) => BACKGROUNDS.map((bg) => [text, bg])),
+    ["accent_foreground", "accent"],
+    ["solid_foreground", "solid"],
+    ["foreground", "selection"],
+  ];
+  // 눈이 편해야 한다는 요구의 최소선입니다. 사용자가 값을 조정해도 읽기 어려운 조합은 막습니다.
+  it.each(PAIRS)("%s on %s 대비 4.5 이상", (text, bg) => {
+    expect(contrast(rgb(colors[text] ?? ""), rgb(colors[bg] ?? ""))).toBeGreaterThanOrEqual(4.5);
+  });
+  // 기본 agents·pane mod는 "Needs you"를 blocked + "26"(알파 0x26) 바탕 위에 blocked 글자로 그립니다.
+  it.each(BACKGROUNDS)("%s 위 blocked 옅은 바탕에서도 blocked 글자 대비 4.5 이상", (bg) => {
+    const fg = rgb(colors.blocked ?? "");
+    const tint = rgb(colors[bg] ?? "").map((v, i) => v + (fg[i] - v) * (0x26 / 255));
+    expect(contrast(fg, tint)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("노드 룩", () => {
+  // 직각·굵은 테두리가 요청한 형태입니다. 색은 theme 이름이라 colors 한 곳을 따라갑니다.
+  it.each(["sidebar", "panel"])("%s는 radius 0, 2~3px 테두리", (id) => {
+    const node = /** @type {{ radius?: number, border?: { width: number, color: string } }} */ (
+      /** @type {unknown} */ (byId(id))
+    );
+    expect(node.radius).toBe(0);
+    expect(node.border?.width).toBeGreaterThanOrEqual(2);
+    expect(node.border?.width).toBeLessThanOrEqual(3);
+    expect(COLOR_NAMES).toContain(node.border?.color);
+  });
+  // pane 프레임도 같은 형태이며, 포커스는 산호색(accent)이고 평상시 테두리와 달라야 구분됩니다.
+  it("터미널 pane 프레임은 radius 0, 2~3px 테두리, 포커스는 accent", () => {
+    const pane = /** @type {{ pane: { radius: number, border: { width: number, color: string }, focus: { width: number, color: string } } }} */ (
+      byId("main").content
+    ).pane;
+    expect(pane.radius).toBe(0);
+    for (const line of [pane.border, pane.focus]) {
+      expect(line.width).toBeGreaterThanOrEqual(2);
+      expect(line.width).toBeLessThanOrEqual(3);
+    }
+    expect(pane.focus.color).toBe("accent");
+    expect(pane.border.color).not.toBe(pane.focus.color);
+    expect(COLOR_NAMES).toContain(pane.border.color);
+  });
+});
