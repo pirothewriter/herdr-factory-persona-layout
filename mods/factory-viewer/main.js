@@ -1,11 +1,30 @@
 // 탐색기(factory-files)에서 고른 마크다운 파일을 그리는 뷰어. 파일이 바뀌면 다시 읽는다.
-import { View, div } from "gpui-kit";
+import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { checking, focused, readTextFile, run, shared, theme, watchFolder } from "herdr";
 import { SELECTED_KEY, isOpenableLink, needsReload, parentDir, pickSelected, truncate } from "./doc.js";
 
 const TEXT_LIMIT = 400000;
 const DEBOUNCE_MS = 500;
+
+// 헤더 룩(목업 v4). 띠와 글자를 짝으로 고정해 theme가 바뀌어도 대비가 유지된다.
+const BAND = "#15171b";
+const BAND_TEXT = "#e8e4da";
+const BAND_DIM = "#9aa1aa";
+const AMBER = "#d8b85a";
+// 에셋은 장식일 뿐이라 로드되지 않아도 글자는 띠 위에서 그대로 읽힌다.
+const TAB_SHAPE = "mods/factory-viewer/tab.svg";
+const SLASH_SHAPE = "mods/factory-viewer/slash.svg";
+
+/** 영역 제목: 글자마다 크기가 다르고 가운데 글자는 반전 사각형. */
+const TITLE = [
+  { ch: "V", size: 15 },
+  { ch: "I", size: 18 },
+  { ch: "E", size: 14 },
+  { ch: "W", size: 17, inverted: true },
+  { ch: "E", size: 15 },
+  { ch: "R", size: 18 },
+];
 
 /**
  * theme() 값은 string이지만 색 메서드는 `#...`만 받는다.
@@ -31,6 +50,17 @@ function shortPath(path, cwd) {
     .replace(/^[A-Za-z]:/, (drive) => drive.toLowerCase())
     .replace(/\/+$/, "") + "/";
   return path.startsWith(base) ? path.slice(base.length) : path;
+}
+
+/** "VIEWER" 제목을 얹은 기울어진 탭. */
+function areaTitle() {
+  return div().relative().flex_none().w(112).h(30)
+    .child(image(TAB_SHAPE).absolute().top(0).left(0).w(112).h(30))
+    .child(h_flex().absolute().top(0).left(0).w(112).h(30).justify_center().items_center().gap(1)
+      .text_color(BAND_TEXT).font_bold()
+      .children(TITLE.map((letter) => div().flex_none().text_size(letter.size)
+        .when(letter.inverted === true, (el) => el.px(3).mx(1).bg(AMBER).text_color(BAND))
+        .child(letter.ch))));
 }
 
 export default class FactoryViewer extends View {
@@ -167,21 +197,26 @@ export default class FactoryViewer extends View {
     const dim = color(t.dim);
     const border = color(t.border);
 
-    const header = h_flex().flex_none().h(42).px(12).gap(8).items_center().border_b_1().border_color(border)
-      .child(v_flex().flex_1().min_w(0)
-        .child(div().min_w(0).truncate().font_semibold().child(path ? (path.split("/").pop() ?? path) : "Viewer"))
-        .when(path !== null, (el) => el.child(
-          div().min_w(0).truncate().text_size(11).text_color(dim).child(shortPath(path ?? "", focus?.cwd)),
-        )))
-      .child(div().id("factory-viewer-changes").flex_none().px(8).py(3).rounded(6).cursor_pointer()
-        .border_1().border_color(border).text_size(12)
-        .hover((s) => s.bg(color(t.hover)))
+    const tabs = h_flex().flex_none().h(36).px(12).gap(8).items_end().bg(BAND).border_b_3().border_color(AMBER)
+      .child(areaTitle())
+      .child(div().flex_1().min_w(0))
+      .child(div().id("factory-viewer-changes").flex_none().mb(5).px(10).py(2).cursor_pointer()
+        .bg(BAND_TEXT).text_color(BAND).text_size(11).font_bold()
+        .hover((s) => s.bg(AMBER))
         .on_click(() => { run("layout.select", { stack: "panel-body", child: "changes" }); })
         .child("changes"));
 
+    const file = path === null ? null : h_flex().flex_none().h(42).px(12).gap(8).items_center()
+      .bg(BAND).text_color(BAND_TEXT).border_b_1().border_color(border)
+      .child(image(SLASH_SHAPE).flex_none().w(10).h(32))
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().min_w(0).truncate().font_semibold().child(path.split("/").pop() ?? path))
+        .child(div().min_w(0).truncate().text_size(11).text_color(BAND_DIM).child(shortPath(path, focus?.cwd))));
+
     const root = v_flex().id("factory-viewer").size_full().min_h(0).overflow_hidden()
       .bg(color(t.background)).text_color(color(t.foreground)).text_size(13)
-      .child(header)
+      .child(tabs)
+      .children(file ? [file] : [])
       .when(this.watchFailed, (el) => el.child(
         div().flex_none().px(12).py(4).text_size(11).text_color(dim).border_b_1().border_color(border)
           .child("자동 갱신을 할 수 없습니다. 다른 파일을 골랐다가 다시 선택하면 새로 읽습니다"),
