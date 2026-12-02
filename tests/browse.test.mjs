@@ -6,6 +6,7 @@ import {
   NOT_REPO,
   absolutePath,
   assetsAvailable,
+  isCalm,
   browserPath,
   followRoot,
   hexColor,
@@ -513,5 +514,13 @@ describe("titleLetters", () => {
       expect(size).toBeGreaterThanOrEqual(12);
       expect(size).toBeLessThanOrEqual(17);
     }
+  });
+});
+
+describe("isCalm", () => {
+  // 탐색기의 선택 행 삼각 끝 장식을 끄는 스위치. true 외의 값(오타 포함)은 기본 화면을 유지해야 합니다.
+  it("props.calm이 true일 때만 켜진다", () => {
+    expect(isCalm({ calm: true })).toBe(true);
+    for (const given of [undefined, null, {}, { calm: false }, { calm: "true" }, { calm: 1 }]) expect(isCalm(given)).toBe(false);
   });
 });

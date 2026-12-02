@@ -1,7 +1,7 @@
 // factory-status의 읽기 순서와 표시 문구는 앱 안에서만 그려지므로, 앱 API를 주입 함수로 바꿔 여기서 검사합니다.
 import { describe, expect, it } from "vitest";
 import {
-  barItems, isSafeSlug, latestActive, loadStatus, loadWorktrees, localDate, logFileName, shouldRefreshWorktrees, statusParts,
+  barItems, isCalm, isSafeSlug, pulseFor, latestActive, loadStatus, loadWorktrees, localDate, logFileName, shouldRefreshWorktrees, statusParts,
 } from "../mods/factory-status/view.js";
 
 const NOW = new Date(2026, 0, 5, 12, 0, 0);
@@ -316,5 +316,32 @@ describe("shouldRefreshWorktrees", () => {
     expect(shouldRefreshWorktrees(null, 0)).toBe(true);
     expect(shouldRefreshWorktrees(1000, 30999)).toBe(false);
     expect(shouldRefreshWorktrees(1000, 31000)).toBe(true);
+  });
+});
+
+describe("calm 모드", () => {
+  // 장식·모션을 끄는 스위치입니다. 값이 문자열 "true"나 1이어도 켜지면 layout 오타가 화면을 조용히 바꿉니다.
+  it("props.calm이 true일 때만 켜진다", () => {
+    expect(isCalm({ calm: true })).toBe(true);
+    for (const given of [undefined, null, {}, { calm: false }, { calm: "true" }, { calm: 1 }]) expect(isCalm(given)).toBe(false);
+  });
+
+  // 상시 모션은 눈을 피로하게 하므로 점멸은 사람을 기다리는 항목 하나에만, calm이면 없어야 합니다.
+  it("점멸은 대기 중 항목에만, calm이면 없음", async () => {
+    const waiting = await loaded([ev("09:00", "execute", "a"), rec("09:50", "human_wait", { loop: "plan", slug: "a" })]);
+    const items = barItems(waiting, { ...IDLE, worktrees: [] });
+    const pulsing = items.filter((i) => pulseFor(i, false) !== null).map((i) => i.text);
+    expect(pulsing).toEqual(["대기 중: plan 09:50"]);
+    expect(items.filter((i) => pulseFor(i, true) !== null)).toEqual([]);
+  });
+
+  // 글자가 읽히는 하한(0.5 이상)과 2.6~3초 주기가 요구입니다. 이 범위를 벗어나면 가독성·눈 피로 요구가 깨집니다.
+  it("점멸 범위: 불투명도 하한 0.5 이상, 주기 2.6~3초", () => {
+    const policy = pulseFor({ text: "x", alert: true, wait: true }, false);
+    expect(policy).not.toBeNull();
+    expect(policy?.from).toBeGreaterThanOrEqual(0.5);
+    expect(policy?.to).toBe(1);
+    expect(policy?.period).toBeGreaterThanOrEqual(2600);
+    expect(policy?.period).toBeLessThanOrEqual(3000);
   });
 });

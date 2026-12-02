@@ -100,3 +100,12 @@ export function needsReload(paths, file) {
     return changed === target || changed === dir;
   });
 }
+
+/**
+ * layout props의 calm. true일 때만 장식·모션을 끈다(오타·문자열은 기본 화면 유지).
+ *
+ * @param {Record<string, unknown> | null | undefined} given
+ */
+export function isCalm(given) {
+  return given?.calm === true;
+}

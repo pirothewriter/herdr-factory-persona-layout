@@ -152,6 +152,7 @@ describe("status row", () => {
     expect(byId("status-factory").content?.props).toEqual({
       factory: "C:\\Users\\Anchors\\workspace\\factory-herdr-custom-ui",
       target: "C:\\Users\\Anchors\\workspace\\herdr-custom-ui",
+      calm: false,
     });
   });
 });
@@ -173,7 +174,7 @@ describe("panel-body", () => {
   it("active가 viewer인 stack이며 자식은 viewer·changes", () => {
     expect(byId("panel-body")).toMatchObject({ type: "stack", active: "viewer" });
     expect(childIds("panel-body")).toEqual(["viewer", "changes"]);
-    expect(byId("viewer").content).toEqual({ mod: "factory-viewer" });
+    expect(byId("viewer").content).toEqual({ mod: "factory-viewer", props: { calm: false } });
     expect(byId("changes").content).toEqual({ mod: "changes" });
   });
   // 앱은 `"header": "tabs"` 문자열을 거부해 layout 전체가 적용되지 않습니다(Phase 0 항목 12).
@@ -290,6 +291,13 @@ describe("색 대비", () => {
     const fg = rgb(colors.blocked ?? "");
     const tint = rgb(colors[bg] ?? "").map((v, i) => v + (fg[i] - v) * (0x26 / 255));
     expect(contrast(fg, tint)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe("calm 모드", () => {
+  // calm은 mod props로 넘기며 기본은 꺼짐(false)이라 지금 화면이 그대로여야 합니다. 켤 때는 이 값만 true로 바꿉니다.
+  it.each(["files", "viewer", "status-factory"])("%s는 calm: false를 명시", (id) => {
+    expect(byId(id).content?.props?.calm).toBe(false);
   });
 });
 

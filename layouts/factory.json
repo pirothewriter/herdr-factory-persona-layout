@@ -104,7 +104,10 @@
               },
               "min": 120,
               "content": {
-                "mod": "factory-files"
+                "mod": "factory-files",
+                "props": {
+                  "calm": false
+                }
               }
             }
           ]
@@ -198,7 +201,10 @@
                       "id": "viewer",
                       "type": "block",
                       "content": {
-                        "mod": "factory-viewer"
+                        "mod": "factory-viewer",
+                        "props": {
+                          "calm": false
+                        }
                       }
                     },
                     {
@@ -242,7 +248,8 @@
                 "mod": "factory-status",
                 "props": {
                   "factory": "C:\\Users\\Anchors\\workspace\\factory-herdr-custom-ui",
-                  "target": "C:\\Users\\Anchors\\workspace\\herdr-custom-ui"
+                  "target": "C:\\Users\\Anchors\\workspace\\herdr-custom-ui",
+                  "calm": false
                 }
               }
             }

@@ -1,8 +1,8 @@
 // 탐색기(factory-files)에서 고른 마크다운 파일을 그리는 뷰어. 파일이 바뀌면 다시 읽는다.
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { checking, focused, readTextFile, run, shared, theme, watchFolder } from "herdr";
-import { SELECTED_KEY, isOpenableLink, needsReload, parentDir, pickSelected, truncate } from "./doc.js";
+import { checking, focused, props, readTextFile, run, shared, theme, watchFolder } from "herdr";
+import { SELECTED_KEY, isCalm, isOpenableLink, needsReload, parentDir, pickSelected, truncate } from "./doc.js";
 
 const TEXT_LIMIT = 400000;
 const DEBOUNCE_MS = 500;
@@ -52,10 +52,14 @@ function shortPath(path, cwd) {
   return path.startsWith(base) ? path.slice(base.length) : path;
 }
 
-/** "VIEWER" 제목을 얹은 기울어진 탭. */
-function areaTitle() {
+/**
+ * "VIEWER" 제목을 얹은 기울어진 탭. calm이면 탭 모양(이미지)만 뺀다.
+ *
+ * @param {boolean} calm
+ */
+function areaTitle(calm) {
   return div().relative().flex_none().w(112).h(30)
-    .child(image(TAB_SHAPE).absolute().top(0).left(0).w(112).h(30))
+    .when(!calm, (el) => el.child(image(TAB_SHAPE).absolute().top(0).left(0).w(112).h(30)))
     .child(h_flex().absolute().top(0).left(0).w(112).h(30).justify_center().items_center().gap(1)
       .text_color(BAND_TEXT).font_bold()
       .children(TITLE.map((letter) => div().flex_none().text_size(letter.size)
@@ -194,11 +198,12 @@ export default class FactoryViewer extends View {
     if (path !== this.loadedPath) this.load(path, cx);
 
     const t = theme();
+    const calm = isCalm(props());
     const dim = color(t.dim);
     const border = color(t.border);
 
     const tabs = h_flex().flex_none().h(36).px(12).gap(8).items_end().bg(BAND).border_b_3().border_color(AMBER)
-      .child(areaTitle())
+      .child(areaTitle(calm))
       .child(div().flex_1().min_w(0))
       .child(div().id("factory-viewer-changes").flex_none().mb(5).px(10).py(2).cursor_pointer()
         .bg(BAND_TEXT).text_color(BAND).text_size(11).font_bold()
@@ -208,7 +213,7 @@ export default class FactoryViewer extends View {
 
     const file = path === null ? null : h_flex().flex_none().h(42).px(12).gap(8).items_center()
       .bg(BAND).text_color(BAND_TEXT).border_b_1().border_color(border)
-      .child(image(SLASH_SHAPE).flex_none().w(10).h(32))
+      .when(!calm, (el) => el.child(image(SLASH_SHAPE).flex_none().w(10).h(32)))
       .child(v_flex().flex_1().min_w(0)
         .child(div().min_w(0).truncate().font_semibold().child(path.split("/").pop() ?? path))
         .child(div().min_w(0).truncate().text_size(11).text_color(BAND_DIM).child(shortPath(path, focus?.cwd))));

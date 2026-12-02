@@ -24,6 +24,7 @@ import { activeLoops, countFactoryWorktrees, parseRunLog, parseWorktrees, summar
  * @property {boolean} alert
  * @property {"hot" | "ok"} [pill] 상태 알약. hot은 사람이 볼 것(대기·1건 이상), ok는 0건
  * @property {"working" | "blocked" | "clear"} [mark] agents 요약 마름모. blocked가 working보다 우선
+ * @property {boolean} [wait] 사람을 기다리는 항목. 점멸 대상은 이것뿐이다
  */
 
 /**
@@ -169,7 +170,7 @@ export function statusParts({ summary: { loop, tasks }, sourceErrors }) {
 export function barItems(result, { agents, worktrees, showBlocked, watchFailed }) {
   /** @type {BarItem[]} */
   const items = [];
-  const add = (/** @type {string} */ text, alert = false, /** @type {Pick<BarItem, "pill" | "mark">} */ look = {}) =>
+  const add = (/** @type {string} */ text, alert = false, /** @type {Pick<BarItem, "pill" | "mark" | "wait">} */ look = {}) =>
     items.push({ text, alert, ...look });
   const pill = (/** @type {number} */ count) => ({ pill: /** @type {"hot" | "ok"} */ (count > 0 ? "hot" : "ok") });
   const { facts } = result;
@@ -178,7 +179,7 @@ export function barItems(result, { agents, worktrees, showBlocked, watchFailed }
   for (const part of statusParts(result)) add(part);
   if (facts) {
     const { waiting, gate, escalation, evidence } = facts;
-    if (waiting.state === "waiting") add(`대기 중: ${waiting.loop} ${clock(waiting.since)}`, true, { pill: "hot" });
+    if (waiting.state === "waiting") add(`대기 중: ${waiting.loop} ${clock(waiting.since)}`, true, { pill: "hot", wait: true });
     add(counted("gate", gate.count, [gate.last?.gate ?? null, gate.last?.reason ?? null], gate.last?.ts), false, pill(gate.count));
     add(counted("escalation", escalation.count, [escalation.last?.reason ?? null], escalation.last?.ts), false, pill(escalation.count));
     const other = evidence.other > 0 ? ` · 기타 ${evidence.other}` : "";
@@ -193,6 +194,27 @@ export function barItems(result, { agents, worktrees, showBlocked, watchFailed }
   // 알림이 아닌 빈 정보라 가장 먼저 잘리게 맨 끝에 둔다.
   if (facts?.waiting.state === "unknown") add("대기 정보 없음");
   return items;
+}
+
+/**
+ * layout props의 calm. true일 때만 장식·모션을 끈다(오타·문자열은 기본 화면 유지).
+ *
+ * @param {Record<string, unknown> | null | undefined} given
+ */
+export function isCalm(given) {
+  return given?.calm === true;
+}
+
+// 점멸: 글자가 읽히도록 하한을 높게, 주기는 느리게(눈 피로 방지).
+const PULSE = { from: 0.55, to: 1, period: 2800 };
+/**
+ * 대기 중 알약의 점멸 정책. calm이거나 대기 항목이 아니면 null(모션 없음).
+ *
+ * @param {BarItem} item
+ * @param {boolean} calm
+ */
+export function pulseFor(item, calm) {
+  return !calm && item.wait === true ? { ...PULSE } : null;
 }
 
 const WORKTREE_INTERVAL_MS = 30_000;

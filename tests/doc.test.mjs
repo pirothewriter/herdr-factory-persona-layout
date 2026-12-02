@@ -1,6 +1,6 @@
 // 뷰어의 문서 표시 보조(자르기·링크 허용·선택 읽기) 순수 로직 검사
 import { describe, expect, it } from "vitest";
-import { isOpenableLink, needsReload, normalizePath, parentDir, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
+import { isCalm, isOpenableLink, needsReload, normalizePath, parentDir, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
 import { normalizePath as treeNormalizePath } from "../mods/factory-files/tree.js";
 
 const SEED = Number(process.env.FACTORY_SEED ?? 20261202);
@@ -283,5 +283,13 @@ describe("needsReload", () => {
     ["상위 폴더", ["\\\\?\\C:\\REPO"]],
   ])("대소문자를 무시해도 다른 경로는 무시: %s", (_name, paths) => {
     expect(needsReload(paths, "c:/repo/Doc/Spec.md")).toBe(false);
+  });
+});
+
+describe("isCalm", () => {
+  // 뷰어의 기울어진 탭·사선 장식을 끄는 스위치. true 외의 값(오타 포함)은 기본 화면을 유지해야 합니다.
+  it("props.calm이 true일 때만 켜진다", () => {
+    expect(isCalm({ calm: true })).toBe(true);
+    for (const given of [undefined, null, {}, { calm: false }, { calm: "true" }, { calm: 1 }]) expect(isCalm(given)).toBe(false);
   });
 });

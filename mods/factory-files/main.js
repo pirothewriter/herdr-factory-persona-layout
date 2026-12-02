@@ -9,6 +9,7 @@ import {
   errorWatchDir,
   followRoot,
   hexColor,
+  isCalm,
   isRemoteSpace,
   keepsTree,
   listError,
@@ -255,7 +256,7 @@ export default class FactoryFiles extends View {
           .w(10)
           .h_full()
           .flex_none()
-          .when(opened && this.assets, (el) => el.child(svg(ASSETS.tip).w(10).h(26).text_color(colors.face))),
+          .when(opened && this.assets && !isCalm(props()), (el) => el.child(svg(ASSETS.tip).w(10).h(26).text_color(colors.face))),
       );
   }
 

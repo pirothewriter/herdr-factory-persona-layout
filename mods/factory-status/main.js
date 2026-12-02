@@ -2,7 +2,7 @@
 import { View, div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { agents, checking, exec, props, readTextFile, theme, watchFolder } from "herdr";
-import { barItems, loadStatus, loadWorktrees, shouldRefreshWorktrees } from "./view.js";
+import { barItems, isCalm, loadStatus, loadWorktrees, pulseFor, shouldRefreshWorktrees } from "./view.js";
 
 const DEBOUNCE_MS = 500;
 // 팩토리 폴더 아래에서 감시할 곳: 런 로그와 task 문서
@@ -20,15 +20,25 @@ const color = (value) => (isHex(value) ? value : "#808080");
 
 // 장식 에셋은 svg() 틴트로 그려 theme 색을 따른다. 에셋이 없어도 이름표 면·글자·문구는 남는다.
 
-/** @param {Record<string, string>} t */
-const nameplate = (t) =>
+/**
+ * @param {Record<string, string>} t
+ * @param {boolean} calm
+ */
+const nameplate = (t, calm) =>
   h_flex().flex_none().h_full().mr(3).items_center()
-    .child(div().h_full().flex().items_center().pl(6).pr(2).bg(color(t.solid)).text_color(color(t.solid_foreground))
+    .child(div().h_full().flex().items_center().pl(6).pr(calm ? 6 : 2).bg(color(t.solid)).text_color(color(t.solid_foreground))
       .text_size(10).font_bold().child("FACTORY"))
-    .child(svg("mods/factory-status/plate.svg").flex_none().w(8).h(27).text_color(color(t.solid)));
+    .when(!calm, (el) => el.child(svg("mods/factory-status/plate.svg").flex_none().w(8).h(27).text_color(color(t.solid))));
 
-/** @param {Record<string, string>} t */
-const separator = (t) => svg("mods/factory-status/sep.svg").flex_none().w(6).h(14).text_color(color(t.border));
+/**
+ * calm이면 기울어진 SVG 대신 가는 세로선.
+ *
+ * @param {Record<string, string>} t
+ * @param {boolean} calm
+ */
+const separator = (t, calm) => calm
+  ? div().flex_none().w(1).h(14).bg(color(t.border))
+  : svg("mods/factory-status/sep.svg").flex_none().w(6).h(14).text_color(color(t.border));
 
 /**
  * working은 채운 산호, blocked는 빈 마름모, 그 밖은 흰 마름모.
@@ -47,12 +57,16 @@ const diamond = (t, mark) =>
  * @param {Record<string, string>} t
  * @param {import("./view.js").BarItem} item
  * @param {boolean} last
+ * @param {boolean} calm
  */
-const cell = (t, { text, alert, pill, mark }, last) => {
+const cell = (t, item, last, calm) => {
+  const { text, alert, pill, mark } = item;
   const label = (last ? div().min_w(0).truncate() : div().flex_none().whitespace_nowrap()).child(text);
   let box = h_flex().items_center().gap(4);
   box = last ? box.min_w(0) : box.flex_none();
   if (pill === "hot") box = box.h(18).px(4).border_1().border_color(color(t.solid)).bg(color(t.solid)).text_color(color(t.solid_foreground));
+  const pulse = pulseFor(item, calm);
+  if (pulse) box = box.loop("opacity", pulse);
   else if (pill === "ok") box = box.h(18).px(4).border_1().border_color(color(t.dim));
   else if (alert) box = box.text_color(color(t.blocked));
   if (mark) box = box.child(diamond(t, mark));
@@ -205,12 +219,13 @@ export default class FactoryStatus extends View {
     }
 
     const t = theme();
+    const calm = isCalm(given);
     return h_flex().size_full().min_w(0).overflow_hidden().pr(8).gap(3).items_center()
       .bg(color(t.chrome)).border_t_1().border_color(color(t.border)).text_size(11.8).text_color(color(t.muted))
-      .child(nameplate(t))
+      .child(nameplate(t, calm))
       .children(items.flatMap((item, index) => {
-        const content = cell(t, item, index === items.length - 1);
-        return index === 0 ? [content] : [separator(t), content];
+        const content = cell(t, item, index === items.length - 1, calm);
+        return index === 0 ? [content] : [separator(t, calm), content];
       }));
   }
 }
