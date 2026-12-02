@@ -83,7 +83,10 @@
               },
               "min": 90,
               "content": {
-                "mod": "spaces"
+                "mod": "factory-spaces",
+                "props": {
+                  "calm": false
+                }
               }
             },
             {
@@ -94,7 +97,10 @@
               },
               "min": 90,
               "content": {
-                "mod": "agents"
+                "mod": "factory-agents",
+                "props": {
+                  "calm": false
+                }
               }
             },
             {

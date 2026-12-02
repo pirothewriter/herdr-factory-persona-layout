@@ -31,7 +31,7 @@ const DEFAULT_MODS = [
   "workspace-chrome", "workspace-status", "worktree",
 ];
 // 이 저장소가 제공하는 mod
-const OWN_MODS = ["factory-files", "factory-viewer", "factory-status"];
+const OWN_MODS = ["factory-files", "factory-viewer", "factory-status", "factory-spaces", "factory-agents"];
 // 아직 main.js가 없어도 되는 mod. Task 2.4·2.5가 끝나면 여기서 지웁니다.
 const PENDING_MODS = /** @type {string[]} */ ([]);
 
@@ -187,8 +187,9 @@ describe("사이드바", () => {
   // 탐색기가 space·agent 목록 아래에 더 큰 비중으로 놓여야 합니다.
   it("sidebar-lists 자식이 spaces·agents·files 순", () => {
     expect(childIds("sidebar-lists")).toEqual(["spaces", "agents", "files"]);
-    expect(byId("spaces")).toMatchObject({ size: { weight: 1 }, min: 90, content: { mod: "spaces" } });
-    expect(byId("agents")).toMatchObject({ size: { weight: 1 }, min: 90, content: { mod: "agents" } });
+    // spaces·agents 영역은 기본 mod를 복사한 우리 mod를 쓴다. 되돌리려면 content.mod를 "spaces"·"agents"로 바꾼다.
+    expect(byId("spaces")).toMatchObject({ size: { weight: 1 }, min: 90, content: { mod: "factory-spaces", props: { calm: false } } });
+    expect(byId("agents")).toMatchObject({ size: { weight: 1 }, min: 90, content: { mod: "factory-agents", props: { calm: false } } });
     expect(byId("files")).toMatchObject({ size: { weight: 2 }, min: 120, content: { mod: "factory-files" } });
   });
 });
@@ -296,7 +297,7 @@ describe("색 대비", () => {
 
 describe("calm 모드", () => {
   // calm은 mod props로 넘기며 기본은 꺼짐(false)이라 지금 화면이 그대로여야 합니다. 켤 때는 이 값만 true로 바꿉니다.
-  it.each(["files", "viewer", "status-factory"])("%s는 calm: false를 명시", (id) => {
+  it.each(["files", "viewer", "status-factory", "spaces", "agents"])("%s는 calm: false를 명시", (id) => {
     expect(byId(id).content?.props?.calm).toBe(false);
   });
 });
