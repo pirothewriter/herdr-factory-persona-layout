@@ -121,3 +121,15 @@ export function normalizePath(p) {
   // 슬래시를 모두 떼면 루트가 사라지는 경우(`/`, `c:/`)는 하나를 남긴다.
   return trimmed === "" || /^[a-z]:$/.test(trimmed) ? `${trimmed}/` : trimmed;
 }
+
+/**
+ * watch 이벤트를 버릴지 정한다. 경로 세그먼트 중에 `.git`이나 `node_modules`가 있으면(그 폴더 자체 포함) true.
+ * 정규화하지 않은 경로(`\\?\C:\…`)도 받는다.
+ * @param {string} path
+ * @returns {boolean}
+ */
+export function isIgnoredEvent(path) {
+  return normalizePath(path)
+    .split("/")
+    .some((segment) => segment === ".git" || segment === "node_modules");
+}

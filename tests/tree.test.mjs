@@ -1,6 +1,6 @@
 // 파일 탐색기 mod의 순수 로직(`git ls-files` 출력 → 트리)을 앱 없이 검증한다.
 import { describe, expect, it } from "vitest";
-import { buildTree, kindOf, normalizePath, splitNul } from "../mods/factory-files/tree.js";
+import { buildTree, isIgnoredEvent, kindOf, normalizePath, splitNul } from "../mods/factory-files/tree.js";
 
 /** @typedef {import("../mods/factory-files/tree.js").Node} Node */
 
@@ -202,6 +202,57 @@ describe("normalizePath", () => {
     expect(normalizePath("C:")).toBe("c:");
     expect(normalizePath("/")).toBe("/");
   });
+
+  // watch 이벤트 필터는 세그먼트 이름으로 판정하므로 점·밑줄 폴더 이름이 정규화로 바뀌면 안 된다.
+  it("점·밑줄 폴더 세그먼트 보존", () => {
+    expect(normalizePath("\\\\?\\C:\\repo\\.git\\index")).toBe("c:/repo/.git/index");
+    expect(normalizePath("\\\\?\\C:\\repo\\.github\\x.yml")).toBe("c:/repo/.github/x.yml");
+    expect(normalizePath("C:\\repo\\node_modules\\x\\")).toBe("c:/repo/node_modules/x");
+  });
+});
+
+describe("isIgnoredEvent", () => {
+  // git 내부 파일과 의존성 폴더의 변경은 목록을 다시 읽을 이유가 아니다.
+  it("무시 대상", () => {
+    for (const p of [
+      "c:/repo/.git/index",
+      "c:/repo/.git",
+      "c:/repo/node_modules/x/y.js",
+      "c:/repo/node_modules",
+      "c:/repo/pkg/node_modules/x.js",
+      ".git/HEAD",
+      "node_modules/x",
+    ]) {
+      expect(isIgnoredEvent(p), p).toBe(true);
+    }
+  });
+
+  // 이름의 일부만 같은 항목을 무시하면 실제 변경이 화면에 반영되지 않는다.
+  it("오탐 방지", () => {
+    for (const p of [
+      "c:/repo/.github/x.yml",
+      "c:/repo/doc/.git-notes.md",
+      "c:/repo/.gitignore",
+      "c:/repo/my.git/a",
+      "c:/repo/src/node_modules_backup/a.js",
+      "c:/repo/src/my_node_modules/a.js",
+      "c:/repo/git/index",
+      "c:/repo/a.js",
+      "",
+    ]) {
+      expect(isIgnoredEvent(p), p).toBe(false);
+    }
+  });
+
+  // watchFolder는 `\\?\C:\…` 형태를 돌려주므로 정규화 전 입력도 같은 판정이어야 한다.
+  it("정규화 전 입력", () => {
+    expect(isIgnoredEvent("\\\\?\\C:\\repo\\.git\\index")).toBe(true);
+    expect(isIgnoredEvent("\\\\?\\C:\\repo\\node_modules\\x\\y.js")).toBe(true);
+    expect(isIgnoredEvent("C:\\repo\\.git\\")).toBe(true);
+    expect(isIgnoredEvent("\\\\?\\UNC\\srv\\share\\.git\\index")).toBe(true);
+    expect(isIgnoredEvent("\\\\?\\C:\\repo\\.github\\x.yml")).toBe(false);
+    expect(isIgnoredEvent("C:\\repo\\src\\node_modules_backup\\a.js")).toBe(false);
+  });
 });
 
 // 예시로 놓친 조합을 찾는 property. FACTORY_SEED가 같으면 같은 입력을 만든다.
@@ -273,6 +324,21 @@ describe("property", () => {
     for (let i = 0; i < RUNS; i++) {
       const items = Array.from({ length: rand(8) }, () => "x" + word(rand, parts, 6));
       expect(splitNul(items.join("\0") + "\0"), `seed=${SEED} items=${JSON.stringify(items)}`).toEqual(items);
+    }
+  });
+
+  it("isIgnoredEvent는 정규화 전후 같은 결과이고 세그먼트 일치와 같다", () => {
+    const rand = rng(SEED + 4);
+    const names = ["a", ".git", "node_modules", ".github", ".git-notes.md", "my.git", "node_modules_backup", "한 글"];
+    const prefixes = ["", "C:\\", "c:/", "\\\\?\\C:\\", "//?/D:/", "\\\\?\\UNC\\srv\\", "/"];
+    for (let i = 0; i < RUNS; i++) {
+      const parts = Array.from({ length: 1 + rand(4) }, () => names[rand(names.length)]);
+      const joined = parts.reduce((acc, part) => acc + ["/", "\\"][rand(2)] + part);
+      const input = prefixes[rand(prefixes.length)] + joined + ["", "/", "\\"][rand(3)];
+      const message = `seed=${SEED} input=${JSON.stringify(input)}`;
+      const expected = parts.includes(".git") || parts.includes("node_modules");
+      expect(isIgnoredEvent(input), message).toBe(expected);
+      expect(isIgnoredEvent(normalizePath(input)), message).toBe(expected);
     }
   });
 });
