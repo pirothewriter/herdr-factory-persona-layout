@@ -1,0 +1,14 @@
+{
+  "task": "1.1",
+  "required_strength": "S2",
+  "strength": { "achieved": "S2" },
+  "check": { "kind": "unit" },
+  "judgments": [
+    { "level": "L0'", "answer": "pass", "at": "2026-12-02T01:00:00+00:00" },
+    { "level": "L2", "answer": "mergeable", "at": "2026-12-02T01:10:00+00:00", "findings": [ { "sev": "P2", "text": "합성 지적 하나", "status": "deferred" } ] }
+  ],
+  "attempts": [
+    { "tier": "fast", "expect": "red", "changed_files": ["tests/a.test.mjs"], "commands": [ { "name": "test", "status": "fail" } ] },
+    { "tier": "fast", "expect": "green", "changed_files": ["tests/a.test.mjs", "mods/a.js"], "commands": [ { "name": "test", "status": "pass" } ] }
+  ]
+}

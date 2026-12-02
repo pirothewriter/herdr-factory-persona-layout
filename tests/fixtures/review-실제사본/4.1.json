@@ -1,0 +1,567 @@
+{
+  "slug": "20261202-herdr-커스텀-UI-레이아웃-제안",
+  "task": "4.1",
+  "unit": "herdr-custom-ui",
+  "check": {
+    "kind": "unit",
+    "ref": "unit + property + integration(실제 로그 사본): `tests/status-model.test.mjs` › parseRunLog(정상·빈 줄·깨진 줄), activeLoops(start만/start+end/step 있는 end/독립 slug/실제 사본), taskCounts(표식별·Status 없음·⏳ NEW)",
+    "reason": null
+  },
+  "criteria": [
+    {
+      "id": "AC1",
+      "text": "깨진 JSON 줄을 건너뛰고 나머지 처리",
+      "check_ref": "parseRunLog › 깨진 줄, property"
+    },
+    {
+      "id": "AC2",
+      "text": "start만 있으면 활성, end(step 없음)면 비활성",
+      "check_ref": "activeLoops"
+    },
+    {
+      "id": "AC3",
+      "text": "end에 step이 있으면 활성 유지",
+      "check_ref": "activeLoops › step 있는 end"
+    },
+    {
+      "id": "AC4",
+      "text": "실제 로그 사본에서 intake 비활성·plan 활성",
+      "check_ref": "integration › 실제 로그 사본"
+    },
+    {
+      "id": "AC5",
+      "text": "표식별 개수, Status 없는 파일 0",
+      "check_ref": "taskCounts"
+    }
+  ],
+  "attempts": [
+    {
+      "tier": "fast",
+      "expect": "red",
+      "base_sha": "fc7920f",
+      "head_sha": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+      "changed_files": [
+        "tests/fixtures/run-log-real.jsonl",
+        "tests/status-model.test.mjs"
+      ],
+      "commands": [
+        {
+          "name": "test",
+          "cmd": "npx vitest related $CHANGED_FILES --run",
+          "code": 1,
+          "duration_s": 3,
+          "failures": [
+            {
+              "test": "tests/status-model.test.mjs [ tests/status-model.test.mjs ]"
+            }
+          ],
+          "status": "fail"
+        }
+      ],
+      "duration_s": 3.1,
+      "flaky": [],
+      "quarantined": [],
+      "red": "ok",
+      "diff_sha": "4351aa670f690828",
+      "by": "herdr-custom-ui-mods-engineer",
+      "at": "2026-12-02T04:56:33+00:00"
+    },
+    {
+      "tier": "fast",
+      "expect": "green",
+      "base_sha": "fc7920f",
+      "head_sha": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+      "changed_files": [
+        "mods/factory-status/model.js",
+        "tests/fixtures/run-log-real.jsonl",
+        "tests/status-model.test.mjs"
+      ],
+      "commands": [
+        {
+          "name": "typecheck",
+          "cmd": "npm run typecheck",
+          "code": 0,
+          "duration_s": 1.6,
+          "status": "pass"
+        },
+        {
+          "name": "typecheck_mods",
+          "cmd": "npm run typecheck:mods",
+          "code": 0,
+          "duration_s": 0.9,
+          "status": "pass"
+        },
+        {
+          "name": "test",
+          "cmd": "npx vitest related $CHANGED_FILES --run",
+          "code": 0,
+          "duration_s": 2.2,
+          "status": "pass"
+        }
+      ],
+      "duration_s": 4.7,
+      "flaky": [],
+      "quarantined": [],
+      "diff_sha": "137bd40cc4854969",
+      "test_integrity": {
+        "result": "ok",
+        "findings": []
+      },
+      "budget_exceeded": false,
+      "red_check": {
+        "result": "ok",
+        "failure_kind": "compile",
+        "impl_files": [
+          "mods/factory-status/model.js",
+          "tests/fixtures/run-log-real.jsonl"
+        ],
+        "test_files": [
+          "tests/status-model.test.mjs"
+        ]
+      },
+      "by": "herdr-custom-ui-mods-engineer",
+      "at": "2026-12-02T04:56:52+00:00"
+    },
+    {
+      "tier": "fast",
+      "expect": "green",
+      "base_sha": "fc7920f",
+      "head_sha": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+      "changed_files": [
+        "mods/factory-status/model.js",
+        "tests/fixtures/run-log-real.jsonl",
+        "tests/status-model.test.mjs"
+      ],
+      "commands": [
+        {
+          "name": "typecheck",
+          "cmd": "npm run typecheck",
+          "code": 0,
+          "duration_s": 2.2,
+          "status": "pass"
+        },
+        {
+          "name": "typecheck_mods",
+          "cmd": "npm run typecheck:mods",
+          "code": 0,
+          "duration_s": 1.6,
+          "status": "pass"
+        },
+        {
+          "name": "test",
+          "cmd": "npx vitest related $CHANGED_FILES --run",
+          "code": 0,
+          "duration_s": 3.1,
+          "status": "pass"
+        }
+      ],
+      "duration_s": 6.9,
+      "flaky": [],
+      "quarantined": [],
+      "diff_sha": "137bd40cc4854969",
+      "test_integrity": {
+        "result": "ok",
+        "findings": []
+      },
+      "budget_exceeded": false,
+      "red_check": {
+        "result": "ok",
+        "failure_kind": "compile",
+        "impl_files": [
+          "mods/factory-status/model.js",
+          "tests/fixtures/run-log-real.jsonl"
+        ],
+        "test_files": [
+          "tests/status-model.test.mjs"
+        ]
+      },
+      "by": "herdr-custom-ui-mods-engineer",
+      "at": "2026-12-02T04:58:00+00:00"
+    },
+    {
+      "tier": "fast",
+      "expect": "green",
+      "base_sha": "fc7920f",
+      "head_sha": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+      "changed_files": [
+        "mods/factory-status/model.js",
+        "tests/fixtures/run-log-real.jsonl",
+        "tests/status-model.test.mjs"
+      ],
+      "commands": [
+        {
+          "name": "typecheck",
+          "cmd": "npm run typecheck",
+          "code": 0,
+          "duration_s": 1.8,
+          "status": "pass"
+        },
+        {
+          "name": "typecheck_mods",
+          "cmd": "npm run typecheck:mods",
+          "code": 0,
+          "duration_s": 1.7,
+          "status": "pass"
+        },
+        {
+          "name": "test",
+          "cmd": "npx vitest related $CHANGED_FILES --run",
+          "code": 0,
+          "duration_s": 2.3,
+          "status": "pass"
+        }
+      ],
+      "duration_s": 5.8,
+      "flaky": [],
+      "quarantined": [],
+      "diff_sha": "8dbb11929ea3df5f",
+      "test_integrity": {
+        "result": "ok",
+        "findings": []
+      },
+      "budget_exceeded": false,
+      "red_check": {
+        "result": "ok",
+        "failure_kind": "compile",
+        "impl_files": [
+          "mods/factory-status/model.js",
+          "tests/fixtures/run-log-real.jsonl"
+        ],
+        "test_files": [
+          "tests/status-model.test.mjs"
+        ]
+      },
+      "by": "herdr-custom-ui-mods-engineer",
+      "at": "2026-12-02T05:05:30+00:00"
+    },
+    {
+      "tier": "fast",
+      "expect": "red",
+      "base_sha": "fc7920f",
+      "head_sha": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+      "changed_files": [
+        "mods/factory-status/model.js",
+        "tests/fixtures/run-log-real.jsonl",
+        "tests/status-model.test.mjs"
+      ],
+      "commands": [
+        {
+          "name": "test",
+          "cmd": "npx vitest related $CHANGED_FILES --run",
+          "code": 1,
+          "duration_s": 5.1,
+          "failures": [
+            {
+              "test": "activeLoops > 연 start와 같은 step의 end는 종료 11ms"
+            },
+            {
+              "test": "activeLoops > 활성 중 추가 start는 연 step을 바꾸지 않음 2ms"
+            },
+            {
+              "test": "activeLoops > 다시 열면 이전 연 step이 남지 않음 1ms"
+            },
+            {
+              "test": "tests/status-model.test.mjs > activeLoops > 연 start와 같은 step의 end는 종료"
+            },
+            {
+              "test": "tests/status-model.test.mjs > activeLoops > 활성 중 추가 start는 연 step을 바꾸지 않음"
+            },
+            {
+              "test": "tests/status-model.test.mjs > activeLoops > 다시 열면 이전 연 step이 남지 않음"
+            }
+          ],
+          "status": "fail"
+        }
+      ],
+      "duration_s": 5.2,
+      "flaky": [],
+      "quarantined": [],
+      "red": "ok",
+      "diff_sha": "74e639622d9dc5f4",
+      "by": "herdr-custom-ui-mods-engineer",
+      "at": "2026-12-02T05:06:08+00:00"
+    },
+    {
+      "tier": "fast",
+      "expect": "green",
+      "base_sha": "fc7920f",
+      "head_sha": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+      "changed_files": [
+        "mods/factory-status/model.js",
+        "tests/fixtures/run-log-real.jsonl",
+        "tests/status-model.test.mjs"
+      ],
+      "commands": [
+        {
+          "name": "typecheck",
+          "cmd": "npm run typecheck",
+          "code": 0,
+          "duration_s": 3,
+          "status": "pass"
+        },
+        {
+          "name": "typecheck_mods",
+          "cmd": "npm run typecheck:mods",
+          "code": 0,
+          "duration_s": 2.1,
+          "status": "pass"
+        },
+        {
+          "name": "test",
+          "cmd": "npx vitest related $CHANGED_FILES --run",
+          "code": 0,
+          "duration_s": 4.4,
+          "status": "pass"
+        }
+      ],
+      "duration_s": 9.5,
+      "flaky": [],
+      "quarantined": [],
+      "diff_sha": "5376e87b592e2904",
+      "test_integrity": {
+        "result": "ok",
+        "findings": []
+      },
+      "budget_exceeded": false,
+      "red_check": {
+        "result": "ok",
+        "failure_kind": "compile",
+        "impl_files": [
+          "mods/factory-status/model.js",
+          "tests/fixtures/run-log-real.jsonl"
+        ],
+        "test_files": [
+          "tests/status-model.test.mjs"
+        ]
+      },
+      "by": "herdr-custom-ui-mods-engineer",
+      "at": "2026-12-02T05:07:07+00:00"
+    },
+    {
+      "tier": "fast",
+      "expect": "green",
+      "base_sha": "fc7920f",
+      "head_sha": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+      "changed_files": [
+        "mods/factory-status/model.js",
+        "tests/fixtures/run-log-real.jsonl",
+        "tests/status-model.test.mjs"
+      ],
+      "commands": [
+        {
+          "name": "typecheck",
+          "cmd": "npm run typecheck",
+          "code": 0,
+          "duration_s": 2.5,
+          "status": "pass"
+        },
+        {
+          "name": "typecheck_mods",
+          "cmd": "npm run typecheck:mods",
+          "code": 0,
+          "duration_s": 1.7,
+          "status": "pass"
+        },
+        {
+          "name": "test",
+          "cmd": "npx vitest related $CHANGED_FILES --run",
+          "code": 0,
+          "duration_s": 4.4,
+          "status": "pass"
+        }
+      ],
+      "duration_s": 8.7,
+      "flaky": [],
+      "quarantined": [],
+      "diff_sha": "5376e87b592e2904",
+      "test_integrity": {
+        "result": "ok",
+        "findings": []
+      },
+      "budget_exceeded": false,
+      "red_check": {
+        "result": "ok",
+        "failure_kind": "compile",
+        "impl_files": [
+          "mods/factory-status/model.js",
+          "tests/fixtures/run-log-real.jsonl"
+        ],
+        "test_files": [
+          "tests/status-model.test.mjs"
+        ]
+      },
+      "by": "lead",
+      "at": "2026-12-02T05:08:12+00:00"
+    },
+    {
+      "tier": "fast",
+      "expect": "green",
+      "base_sha": "fc7920f",
+      "head_sha": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+      "changed_files": [
+        "mods/factory-status/model.js",
+        "tests/fixtures/run-log-real.jsonl",
+        "tests/status-model.test.mjs"
+      ],
+      "commands": [
+        {
+          "name": "typecheck",
+          "cmd": "npm run typecheck",
+          "code": 0,
+          "duration_s": 2.1,
+          "status": "pass"
+        },
+        {
+          "name": "typecheck_mods",
+          "cmd": "npm run typecheck:mods",
+          "code": 0,
+          "duration_s": 1.5,
+          "status": "pass"
+        },
+        {
+          "name": "test",
+          "cmd": "npx vitest related $CHANGED_FILES --run",
+          "code": 0,
+          "duration_s": 2.6,
+          "status": "pass"
+        }
+      ],
+      "duration_s": 6.3,
+      "flaky": [],
+      "quarantined": [],
+      "diff_sha": "650366b0349c6a18",
+      "test_integrity": {
+        "result": "ok",
+        "findings": []
+      },
+      "budget_exceeded": false,
+      "red_check": {
+        "result": "ok",
+        "failure_kind": "compile",
+        "impl_files": [
+          "mods/factory-status/model.js",
+          "tests/fixtures/run-log-real.jsonl"
+        ],
+        "test_files": [
+          "tests/status-model.test.mjs"
+        ]
+      },
+      "by": "herdr-custom-ui-mods-engineer",
+      "at": "2026-12-02T05:10:18+00:00"
+    },
+    {
+      "tier": "fast",
+      "expect": "green",
+      "base_sha": "fc7920f",
+      "head_sha": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+      "changed_files": [
+        "mods/factory-status/model.js",
+        "tests/fixtures/run-log-real.jsonl",
+        "tests/status-model.test.mjs"
+      ],
+      "commands": [
+        {
+          "name": "typecheck",
+          "cmd": "npm run typecheck",
+          "code": 0,
+          "duration_s": 2.1,
+          "status": "pass"
+        },
+        {
+          "name": "typecheck_mods",
+          "cmd": "npm run typecheck:mods",
+          "code": 0,
+          "duration_s": 1.5,
+          "status": "pass"
+        },
+        {
+          "name": "test",
+          "cmd": "npx vitest related $CHANGED_FILES --run",
+          "code": 0,
+          "duration_s": 3.6,
+          "status": "pass"
+        }
+      ],
+      "duration_s": 7.3,
+      "flaky": [],
+      "quarantined": [],
+      "diff_sha": "650366b0349c6a18",
+      "test_integrity": {
+        "result": "ok",
+        "findings": []
+      },
+      "budget_exceeded": false,
+      "red_check": {
+        "result": "ok",
+        "failure_kind": "compile",
+        "impl_files": [
+          "mods/factory-status/model.js",
+          "tests/fixtures/run-log-real.jsonl"
+        ],
+        "test_files": [
+          "tests/status-model.test.mjs"
+        ]
+      },
+      "by": "lead",
+      "at": "2026-12-02T05:13:51+00:00"
+    }
+  ],
+  "judgments": [
+    {
+      "level": "L0'",
+      "question": "task-done(evidence)",
+      "answer": "escalate",
+      "verdict": "escalate",
+      "by": "bin/evidence check",
+      "note": "escalate — yellow zone을 바꿨는데 현재 동작을 고정한 기록(characterization: 테스트만 바꾼 green)이 없습니다",
+      "at": "2026-12-02T04:57:27+00:00"
+    },
+    {
+      "level": "L1",
+      "question": "criteria-coverage",
+      "answer": "no",
+      "p": 0.65,
+      "at": "2026-12-02T04:58:49+00:00"
+    },
+    {
+      "level": "L1",
+      "question": "scope-drift",
+      "answer": "no",
+      "p": 0.92,
+      "at": "2026-12-02T04:58:49+00:00"
+    },
+    {
+      "level": "L2",
+      "question": "l2-review",
+      "answer": "fix-then-merge",
+      "note": "P0: step 있는 loop_start·다른 step 값·종료 후 step end 미검사. 명세: step 규칙이 feedback-resolve 등과 불일치",
+      "at": "2026-12-02T05:04:51+00:00"
+    },
+    {
+      "level": "L2",
+      "question": "l2-re-review",
+      "answer": "fix-then-merge",
+      "note": "P0: step 없는 추가 start 뒤 연 step 유지 단언 누락",
+      "at": "2026-12-02T05:09:53+00:00"
+    },
+    {
+      "level": "L3",
+      "question": "l3-review",
+      "answer": "mergeable",
+      "note": "P2 3건 기록(null step 의미 미정, 키 연결 방식, integration 표기). 신규 mods 파일 일괄 확인(LIT)",
+      "at": "2026-12-02T05:13:52+00:00"
+    }
+  ],
+  "title": "model.js 단계 A — 로그·task 파싱과 테스트",
+  "required_strength": "S2",
+  "gates": [],
+  "check_author": null,
+  "budget": null,
+  "task_base": "fc7920fa95b06692fc38ff637afdaad960d265ce",
+  "strength": {
+    "required": "S2",
+    "achieved": "S2",
+    "recommended": null,
+    "reasons": []
+  }
+}
