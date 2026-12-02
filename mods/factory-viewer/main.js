@@ -1,0 +1,144 @@
+// 탐색기(factory-files)에서 고른 마크다운 파일을 그리는 뷰어
+import { View, div } from "gpui-kit";
+import { v_flex, h_flex, TextView } from "gpui-base";
+import { focused, readTextFile, run, shared, theme } from "herdr";
+import { SELECTED_KEY, isOpenableLink, pickSelected, truncate } from "./doc.js";
+
+const TEXT_LIMIT = 400000;
+
+/**
+ * theme() 값은 string이지만 색 메서드는 `#...`만 받는다.
+ *
+ * @param {string} value
+ * @returns {value is `#${string}`}
+ */
+const isHex = (value) => value.startsWith("#");
+/** @param {string} value */
+const color = (value) => (isHex(value) ? value : "#808080");
+
+/**
+ * 헤더에 보일 경로: 포커스된 폴더 아래면 상대 경로, 아니면 그대로.
+ *
+ * @param {string} path factory-files가 정규화한 `/` 구분 절대 경로
+ * @param {string | null | undefined} cwd
+ */
+function shortPath(path, cwd) {
+  if (!cwd) return path;
+  const base = cwd
+    .replaceAll("\\", "/")
+    .replace(/^\/\/\?\//, "")
+    .replace(/^[A-Za-z]:/, (drive) => drive.toLowerCase())
+    .replace(/\/+$/, "") + "/";
+  return path.startsWith(base) ? path.slice(base.length) : path;
+}
+
+export default class FactoryViewer extends View {
+  init() {
+    /** @type {string | null} */
+    this.loadedPath = null;
+    this.text = "";
+    this.truncated = false;
+    /** @type {"empty" | "loading" | "ready" | "error" | "tooBig"} */
+    this.phase = "empty";
+    this.error = "";
+    this.seq = 0;
+  }
+
+  /**
+   * 선택이 바뀌었을 때만 부른다. 늦게 도착한 이전 요청의 응답은 seq로 버린다.
+   *
+   * @param {string | null} path
+   * @param {import("gpui-kit").Context} cx
+   */
+  load(path, cx) {
+    const seq = ++this.seq;
+    this.loadedPath = path;
+    this.text = "";
+    this.truncated = false;
+    this.error = "";
+    if (path === null) {
+      this.phase = "empty";
+      return;
+    }
+    this.phase = "loading";
+    cx.spawn(async (cx) => {
+      try {
+        const text = await readTextFile(path);
+        if (seq !== this.seq) return;
+        if (text === null) {
+          this.phase = "error";
+          this.error = "파일을 찾을 수 없습니다";
+          return;
+        }
+        const shown = truncate(text, TEXT_LIMIT);
+        this.text = shown.text;
+        this.truncated = shown.truncated;
+        this.phase = "ready";
+      } catch (e) {
+        if (seq !== this.seq) return;
+        if (String(e).includes("exceeds 1 MiB")) {
+          this.phase = "tooBig";
+        } else {
+          this.phase = "error";
+          this.error = `파일을 읽을 수 없습니다: ${String(e)}`;
+        }
+      } finally {
+        cx.notify();
+      }
+    });
+  }
+
+  /** @param {import("gpui-kit").Context} cx */
+  render(cx) {
+    const focus = focused();
+    const path = pickSelected(shared(SELECTED_KEY), focus?.space)?.path ?? null;
+    if (path !== this.loadedPath) this.load(path, cx);
+
+    const t = theme();
+    const dim = color(t.dim);
+    const border = color(t.border);
+
+    const header = h_flex().flex_none().h(42).px(12).gap(8).items_center().border_b_1().border_color(border)
+      .child(v_flex().flex_1().min_w(0)
+        .child(div().min_w(0).truncate().font_semibold().child(path ? (path.split("/").pop() ?? path) : "Viewer"))
+        .when(path !== null, (el) => el.child(
+          div().min_w(0).truncate().text_size(11).text_color(dim).child(shortPath(path ?? "", focus?.cwd)),
+        )))
+      .child(div().id("factory-viewer-changes").flex_none().px(8).py(3).rounded(6).cursor_pointer()
+        .border_1().border_color(border).text_size(12)
+        .hover((s) => s.bg(color(t.hover)))
+        .on_click(() => { run("layout.select", { stack: "panel-body", child: "changes" }); })
+        .child("changes"));
+
+    const root = v_flex().id("factory-viewer").size_full().min_h(0).overflow_hidden()
+      .bg(color(t.background)).text_color(color(t.foreground)).text_size(13)
+      .child(header);
+
+    if (this.phase !== "ready") {
+      const message = {
+        empty: "왼쪽 탐색기에서 .md 파일을 선택하세요",
+        loading: "불러오는 중…",
+        error: this.error,
+        tooBig: "파일이 너무 큽니다(1 MiB 초과)",
+      }[this.phase];
+      return root.child(div().p(12).text_color(dim).child(message));
+    }
+
+    return root
+      .when(this.truncated, (el) => el.child(
+        div().flex_none().px(12).py(4).text_size(11).text_color(dim).border_b_1().border_color(border)
+          .child("문서가 길어 잘렸습니다(앞 400,000자만 표시)"),
+      ))
+      .child(v_flex().id("factory-viewer-doc").flex_1().min_h(0).px(12)
+        .child(TextView.markdown("doc", this.text).selectable(true).scrollable(true).raw_html(false)
+          .on_link_click((url, cx) => {
+            // 문서는 신뢰할 수 없는 입력이라 http(s) 링크만 연다.
+            if (!isOpenableLink(url)) return;
+            try {
+              cx.open_url(url);
+            } catch {
+              // isOpenableLink를 통과해도 앱이 거부하는 주소(잘못된 host·port)는 무시한다.
+            }
+          })));
+  }
+}
