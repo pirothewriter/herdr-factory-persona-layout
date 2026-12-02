@@ -541,7 +541,8 @@ export default class Spaces extends View {
     if (isCalm(props())) return div().font_family("PP Fraktion Mono").font_bold().child("SPACES");
     return h_flex().items_center().gap(1).font_family("PP Fraktion Mono").children(
       titleLetters("SPACES").map(({ char, size, inverted }) => div().text_size(size).font_bold()
-        .when(inverted, (el) => el.px(2).bg(hexColor(t.done, "#6dbb92")).text_color(hexColor(t.accent_foreground, "#15171b")))
+        // 영역마다 하이라이트 색을 달리한다(FILES 세이지, SPACES 청록, AGENTS 산호, VIEWER 앰버, REVIEW 라벤더).
+        .when(inverted, (el) => el.px(2).bg("#6fb3c8").text_color(hexColor(t.accent_foreground, "#15171b")))
         .child(char)));
   }
 

@@ -500,7 +500,8 @@ export default class Agents extends View {
             .justify_between()
             .child(h_flex().flex_none().items_center().gap(1).children(titleLetters("AGENTS").map(({ char, size, inverted }) =>
               div().text_size(size).font_bold().font_family(FONT).text_color(t.dim)
-                .when(inverted, (el) => el.px(2).bg(PAL.sage).text_color(PAL.ink))
+                // 영역마다 하이라이트 색을 달리한다(FILES 세이지, SPACES 청록, AGENTS 산호, VIEWER 앰버, REVIEW 라벤더).
+                .when(inverted, (el) => el.px(2).bg(PAL.coralText).text_color(PAL.ink))
                 .child(char))))
             .child(
               div()
