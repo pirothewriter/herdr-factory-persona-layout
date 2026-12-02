@@ -258,6 +258,39 @@ describe("barItems", () => {
   });
 });
 
+describe("barItems 장식 정보", () => {
+  /** @param {Awaited<ReturnType<typeof loadStatus>>} result */
+  const pills = (result) => barItems(result, IDLE).filter((i) => i.pill).map((i) => [i.text.split(" ")[0], i.pill]);
+
+  // 사람이 봐야 하는 것(대기·gate·escalation)만 산호 알약이고, 0건은 윤곽선이어야 눈에 띄는 것이 뜻을 가집니다.
+  it("대기와 1건 이상의 gate·escalation은 hot 알약", async () => {
+    const result = await loaded([
+      rec("09:00", "gate_block", { gate: "push" }),
+      rec("09:01", "escalation", { to: "human" }),
+      rec("09:02", "human_wait", { loop: "plan", slug: "a" }),
+    ]);
+    expect(pills(result)).toEqual([["대기", "hot"], ["gate", "hot"], ["escalation", "hot"]]);
+  });
+  // 경계: 0건은 ok이고, 다른 항목(대기 정보 없음 포함)에는 알약을 붙이지 않습니다.
+  it("0건은 ok 알약, 그 밖의 항목은 알약 없음", async () => {
+    const result = await loaded([ev("09:00", "execute", "a")]);
+    expect(pills(result)).toEqual([["gate", "ok"], ["escalation", "ok"]]);
+  });
+  // 마름모 하나로 요약하므로 우선순위(blocked > working > 없음)가 틀리면 막힌 agent를 놓칩니다.
+  it("agents 항목에만 상태 마름모를 붙이고 blocked가 working보다 우선", async () => {
+    const result = await loaded([]);
+    for (const [statuses, mark] of /** @type {const} */ ([
+      [[], "clear"],
+      [["idle", "done"], "clear"],
+      [["idle", "working"], "working"],
+      [["working", "blocked"], "blocked"],
+    ])) {
+      const items = barItems(result, { ...IDLE, agents: statuses.map((status) => ({ status })) });
+      expect(items.filter((i) => i.mark).map((i) => [i.text.startsWith("herdr agents"), i.mark])).toEqual([[true, mark]]);
+    }
+  });
+});
+
 describe("loadWorktrees", () => {
   // target 폴더에서 읽기 전용 명령만, 시간 제한을 두고 실행해야 합니다.
   it("target에서 git worktree list를 실행해 파싱", async () => {

@@ -18,7 +18,13 @@ import { activeLoops, countFactoryWorktrees, parseRunLog, parseWorktrees, summar
  * @property {boolean} showBlocked
  * @property {boolean} watchFailed
  */
-/** @typedef {{ text: string, alert: boolean }} BarItem */
+/**
+ * @typedef {object} BarItem
+ * @property {string} text
+ * @property {boolean} alert
+ * @property {"hot" | "ok"} [pill] 상태 알약. hot은 사람이 볼 것(대기·1건 이상), ok는 0건
+ * @property {"working" | "blocked" | "clear"} [mark] agents 요약 마름모. blocked가 working보다 우선
+ */
 
 /**
  * bin/run-log가 파일 이름을 정하는 방식과 같게 로컬 날짜를 쓴다.
@@ -163,22 +169,25 @@ export function statusParts({ summary: { loop, tasks }, sourceErrors }) {
 export function barItems(result, { agents, worktrees, showBlocked, watchFailed }) {
   /** @type {BarItem[]} */
   const items = [];
-  const add = (/** @type {string} */ text, alert = false) => items.push({ text, alert });
+  const add = (/** @type {string} */ text, alert = false, /** @type {Pick<BarItem, "pill" | "mark">} */ look = {}) =>
+    items.push({ text, alert, ...look });
+  const pill = (/** @type {number} */ count) => ({ pill: /** @type {"hot" | "ok"} */ (count > 0 ? "hot" : "ok") });
   const { facts } = result;
 
   if (watchFailed) add("자동 갱신 중단");
   for (const part of statusParts(result)) add(part);
   if (facts) {
     const { waiting, gate, escalation, evidence } = facts;
-    if (waiting.state === "waiting") add(`대기 중: ${waiting.loop} ${clock(waiting.since)}`, true);
-    add(counted("gate", gate.count, [gate.last?.gate ?? null, gate.last?.reason ?? null], gate.last?.ts));
-    add(counted("escalation", escalation.count, [escalation.last?.reason ?? null], escalation.last?.ts));
+    if (waiting.state === "waiting") add(`대기 중: ${waiting.loop} ${clock(waiting.since)}`, true, { pill: "hot" });
+    add(counted("gate", gate.count, [gate.last?.gate ?? null, gate.last?.reason ?? null], gate.last?.ts), false, pill(gate.count));
+    add(counted("escalation", escalation.count, [escalation.last?.reason ?? null], escalation.last?.ts), false, pill(escalation.count));
     const other = evidence.other > 0 ? ` · 기타 ${evidence.other}` : "";
     add(`증거 pass ${evidence.pass} · fail ${evidence.fail}${other}`);
   }
   const herdr = summarize({ events: [], tasksMd: "", agents, worktrees: [], today: "" }).agents;
   const blocked = showBlocked ? ` · ${herdr.blocked} blocked` : "";
-  add(`herdr agents ${herdr.working} working / ${herdr.total}${blocked}`);
+  const mark = herdr.blocked > 0 ? "blocked" : herdr.working > 0 ? "working" : "clear";
+  add(`herdr agents ${herdr.working} working / ${herdr.total}${blocked}`, false, { mark });
   if (worktrees === "error") add("factory worktree 읽지 못함");
   else if (worktrees) add(`factory worktree ${countFactoryWorktrees(worktrees)}`);
   // 알림이 아닌 빈 정보라 가장 먼저 잘리게 맨 끝에 둔다.
