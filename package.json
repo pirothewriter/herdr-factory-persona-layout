@@ -6,7 +6,9 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "check": "node scripts/check.mjs",
-    "sync": "node scripts/sync.mjs"
+    "sync": "node scripts/sync.mjs",
+    "types": "node scripts/types.mjs",
+    "typecheck:mods": "tsc -p mods"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

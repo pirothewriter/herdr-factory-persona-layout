@@ -11,10 +11,14 @@ if (!fs.existsSync(home)) {
   process.exit(1);
 }
 
+// layouts/는 파일(json·svg), mods/는 폴더만 (mods/tsconfig.json은 저장소 전용).
 /** @param {string} root @param {string} dir */
 const list = (root, dir) =>
   fs.existsSync(path.join(root, dir))
-    ? fs.readdirSync(path.join(root, dir)).filter((n) => !n.startsWith(".")).map((n) => `${dir}/${n}`)
+    ? fs
+        .readdirSync(path.join(root, dir), { withFileTypes: true })
+        .filter((d) => !d.name.startsWith(".") && (dir !== "mods" || d.isDirectory()))
+        .map((d) => `${dir}/${d.name}`)
     : [];
 
 const names = [...list(repo, "layouts"), ...list(repo, "mods")];
