@@ -1,0 +1,29 @@
+{"ts": "2026-12-01T23:00:00+09:00", "event": "note", "text": "합성 fixture: 실제 팩토리 로그가 아니다"}
+{"ts": "2026-12-01T23:10:00+09:00", "event": "gate_block", "gate": "어제-gate", "reason": "어제 사유", "tool": "Bash", "target": "example command"}
+{"ts": "2026-12-01T23:20:00+09:00", "event": "escalation", "slug": "20261202-example", "task": "1.2", "unit": "example", "to": "human", "reason": "yesterday"}
+{"ts": "2026-12-02T00:00:30+09:00", "event": "gate_block", "gate": "history", "reason": "force push", "tool": "Bash", "target": "example command"}
+{"ts": "2026-12-02T09:00:00+09:00", "event": "loop_start", "loop": "execute", "slug": "20261202-example"}
+{"ts": "2026-12-02T09:00:10+09:00", "event": "dispatch", "loop": "execute", "slug": "20261202-example", "task": "1.1", "unit": "example", "role": "example-engineer"}
+{"ts": "2026-12-02T09:01:00+09:00", "event": "verify", "slug": "20261202-example", "task": "1.1", "unit": "example", "tier": "fast", "expect": "red", "level": "L0", "exit": 0, "duration_s": 1.5, "result": "pass"}
+{"ts": "2026-12-02T09:02:00+09:00", "event": "verify", "slug": "20261202-example", "task": "1.1", "unit": "example", "tier": "fast", "expect": "green", "level": "L0", "exit": 1, "duration_s": 1.5, "result": "fail"}
+{"ts": "2026-12-02T09:03:00+09:00", "event": "verify", "slug": "20261202-example", "task": "1.1", "unit": "example", "tier": "fast", "expect": "green", "level": "L0", "exit": 0, "duration_s": 1.5, "result": "pass"}
+{"ts": "2026-12-02T09:04:00+09:00", "event": "verify", "slug": "20261202-example", "task": "1.2", "unit": "example", "tier": "fast", "expect": "green", "level": "L0", "exit": 0, "duration_s": 1.5, "result": "pass"}
+{"ts": "2026-12-02T09:05:00+09:00", "event": "verify", "slug": "20261202-example", "task": "1.2", "unit": "example", "tier": "fast", "expect": "green", "level": "L0", "exit": 1, "duration_s": 1.5, "result": "fail"}
+{"ts": "2026-12-02T09:06:00+09:00", "event": "verify", "slug": "20261202-example", "task": "1.3", "unit": "example", "tier": "fast", "expect": "green", "level": "L0", "exit": 5, "duration_s": 1.5, "result": "flaky"}
+{"ts": "2026-12-02T09:07:00+09:00", "event": "verify", "slug": "20261202-example", "task": "2.1", "unit": "example", "tier": "fast", "expect": "green", "level": "L0", "exit": 0, "duration_s": 1.5, "result": "pass"}
+{"ts": "2026-12-02T09:08:00+09:00", "event": "verify", "slug": "20261202-example", "task": "2.2", "unit": "example", "tier": "fast", "expect": "green", "level": "L0", "exit": 1, "duration_s": 1.5, "result": "fail"}
+{"ts": "2026-12-02T09:09:00+09:00", "event": "verify", "slug": "20261202-example", "task": "3.1", "unit": "example", "tier": "fast", "expect": "red", "level": "L0", "exit": 0, "duration_s": 1.5, "result": "pass"}
+{"ts": "2026-12-02T09:10:00+09:00", "event": "verify", "slug": "20261202-example", "task": null, "unit": "example", "tier": "gate", "expect": "green", "level": "L0", "exit": 1, "duration_s": 1.5, "result": "fail"}
+{"ts": "2026-12-02T09:11:00+09:00", "event": "verify", "slug": "20261202-example", "task": null, "unit": "example", "tier": "gate", "expect": "green", "level": "L0", "exit": 0, "duration_s": 1.5, "result": "pass"}
+{"ts": "2026-12-02T09:12:00+09:00", "event": "verify", "slug": "20261202-example", "task": "1.1", "unit": "example", "tier": "fast", "expect": "red", "level": "L0", "exit": 1, "duration_s": 1.5, "result": "fail"}
+{"ts": "2026-12-02T09:13:00+09:00", "event": "verify", "slug": "20261202-example", "task": "4.1", "level": "L0'", "result": "fail"}
+{"ts": "2026-12-02T10:00:00+09:00", "event": "gate_block", "gate": "publish", "reason": "패키지 publish", "tool": "Bash", "target": "example command"}
+{"ts": "2026-12-02T10:01:00+09:00", "event": "escalation", "slug": "20261202-example", "task": "1.2", "unit": "example", "to": "human", "reason": "fast_budget"}
+{"ts": "2026-12-02T10:02:00+09:00", "event": "escalation", "slug": "20261202-example", "task": "1.2", "unit": "example", "to": "human", "reason": "flaky"}
+{"ts": "2026-12-02T10:03:00+09:00", "event": "gate_block", "gate": "pr-merge", "reason": "PR merge", "tool": "Bash", "target": "example command"}
+{"ts": "2026-12-02T10:04:00+09:00", "event": "escalation", "slug": "20261202-example", "task": "1.2", "unit": "example", "to": "lead", "reason": "budget_stop"}
+{"ts": "2026-12-02T10:05:00+09:00", "event": "escalation", "slug": "20261202-example", "task": "4.1", "to": "L3"}
+{"ts": "2026-12-02T10:06:00+09:00", "event": "human_wait", "loop": "plan", "slug": "20261202-example", "reason": "spec 승인"}
+{"ts": "2026-12-02T10:07:00+09:00", "event": "human_resume", "loop": "plan", "slug": "20261202-example"}
+{"ts": "2026-12-02T10:08:00+09:00", "event": "human_wait", "loop": "pr", "slug": "20261202-example", "reason": "merge"}
+{"ts": "2026-12-02T10:09:00+09:00", "event": "human_resume", "loop": "pr", "slug": "20261202-other"}
