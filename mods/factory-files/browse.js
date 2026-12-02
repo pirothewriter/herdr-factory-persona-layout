@@ -1,0 +1,172 @@
+// 탐색기 화면의 판정 로직. 앱 API에 의존하지 않아 vitest에서 바로 검사한다.
+import { kindOf, normalizePath } from "./tree.js";
+
+/** @typedef {import("./tree.js").Node} TreeNode */
+
+/**
+ * 보여줄 폴더: 고정 root > 포커스 cwd > 직전 폴더 > fallback.
+ *
+ * @param {unknown} fixed props().root
+ * @param {string | null | undefined} focusedCwd
+ * @param {string | null | undefined} previous
+ * @param {string} fallback
+ * @returns {string}
+ */
+export function followRoot(fixed, focusedCwd, previous, fallback) {
+  if (typeof fixed === "string" && fixed) return fixed;
+  return focusedCwd || previous || fallback;
+}
+
+/**
+ * space가 다른 machine에 있는지. id로 찾지 못하면 활성 space로 판정한다.
+ *
+ * @param {{ id: string, active?: boolean, machine?: string | null }[]} spaces
+ * @param {string | undefined} spaceId
+ * @returns {boolean}
+ */
+export function isRemoteSpace(spaces, spaceId) {
+  const space = spaces.find((s) => s.id === spaceId) ?? spaces.find((s) => s.active);
+  return typeof space?.machine === "string";
+}
+
+/**
+ * 저장소 root와 트리의 상대 경로를 잇는다.
+ *
+ * @param {string} root
+ * @param {string} relative
+ * @returns {string}
+ */
+export function absolutePath(root, relative) {
+  const base = normalizePath(root);
+  return `${base}${base.endsWith("/") ? "" : "/"}${relative}`;
+}
+
+// cmd는 인용 없는 경로를 `;` `,` `=`뿐 아니라 비ASCII 공백에서도 자르고 앞부분의 다른 파일을 실행할 수 있다.
+// 거부 목록은 새기 쉬우므로 허용하는 문자만 적는다. 드라이브 경로만 받고 UNC·상대 경로는 거부한다.
+const OPENABLE_PATH = /^[A-Za-z]:\\[\p{L}\p{M}\p{N} _\-.\\]*$/u;
+
+/** 허용 목록에 맞지 않아 열지 않을 때의 안내. OPENABLE_PATH를 바꾸면 함께 고친다. */
+export const BROWSER_REJECTED =
+  "드라이브 경로이고 글자·숫자·공백·_ - . 만 있는 파일만 브라우저로 열 수 있습니다";
+
+/** 디스크에 없는 파일. cmd는 없는 y.html 대신 y.html.cmd를 실행할 수 있다. */
+export const BROWSER_MISSING = "파일이 디스크에 없어 열지 않았습니다";
+
+/**
+ * `cmd /c start ""`에 넘길 경로. html이 아니거나 허용 목록에 맞지 않으면 null.
+ *
+ * @param {string} path 절대 경로
+ * @returns {string | null}
+ */
+export function browserPath(path) {
+  const target = path.replaceAll("/", "\\");
+  return kindOf(path) === "html" && OPENABLE_PATH.test(target) ? target : null;
+}
+
+/**
+ * `cmd`에 넘길 인자. start는 첫 따옴표 인자를 창 제목으로 읽으므로 빈 제목을 앞에 둔다.
+ *
+ * @param {string} target browserPath의 결과
+ * @returns {string[]}
+ */
+export function startArgs(target) {
+  return ["/c", "start", "", target];
+}
+
+/**
+ * readTextFile로 존재를 확인한다. 1 MiB 초과 reject는 있는 파일이고, 그 밖의 reject는 그대로 던진다.
+ *
+ * @param {string} path
+ * @param {(path: string) => Promise<string | null>} read
+ * @returns {Promise<boolean>}
+ */
+async function fileExists(path, read) {
+  try {
+    return (await read(path)) !== null;
+  } catch (error) {
+    if (String(error).includes("exceeds 1 MiB")) return true;
+    throw error;
+  }
+}
+
+/**
+ * html 파일을 검사한 뒤 브라우저로 연다. 앱 API는 인자로 받는다.
+ *
+ * @param {string} path 절대 경로
+ * @param {object} deps
+ * @param {(path: string) => Promise<string | null>} deps.read readTextFile
+ * @param {(target: string) => Promise<{ code: number }>} deps.start 역슬래시 경로를 연다
+ * @param {() => boolean} deps.current 이 요청이 아직 최신인지
+ * @returns {Promise<string | null>} 보여줄 안내. 없으면 null
+ */
+export async function openHtml(path, { read, start, current }) {
+  const target = browserPath(path);
+  if (target === null) return BROWSER_REJECTED;
+  try {
+    const exists = await fileExists(path, read);
+    if (!current()) return null;
+    if (!exists) return BROWSER_MISSING;
+    const { code } = await start(target);
+    return code === 0 ? null : `브라우저를 열지 못했습니다 (종료 코드 ${code})`;
+  } catch (error) {
+    return `브라우저를 열지 못했습니다: ${error}`;
+  }
+}
+
+/**
+ * 0이 아닌 종료 코드로 끝난 git의 안내 문장.
+ *
+ * @param {string} stderr
+ * @param {number} code
+ * @returns {string}
+ */
+export function listError(stderr, code) {
+  if (stderr.includes("not a git repository")) return "git 저장소가 아닙니다";
+  return stderr.trim().split(/\r?\n/)[0] || `git 실행 실패 (종료 코드 ${code})`;
+}
+
+/**
+ * 행 element id. more 노드는 폴더와 path가 같고 같은 이름의 파일과 폴더도 있을 수 있어 type을 넣는다.
+ *
+ * @param {Pick<TreeNode, "type" | "path">} node
+ * @returns {string}
+ */
+export function rowId(node) {
+  return `row-${node.type}-${node.path}`;
+}
+
+/**
+ * 화면에 그릴 행. 접힌 폴더의 자식은 만들지 않는다.
+ *
+ * @param {TreeNode[]} nodes
+ * @param {Set<string>} expanded 펼친 폴더의 path
+ * @param {number} [depth]
+ * @param {{ node: TreeNode, depth: number }[]} [out]
+ * @returns {{ node: TreeNode, depth: number }[]}
+ */
+export function visibleRows(nodes, expanded, depth = 0, out = []) {
+  for (const node of nodes) {
+    out.push({ node, depth });
+    if (node.type === "dir" && expanded.has(node.path)) visibleRows(node.children ?? [], expanded, depth + 1, out);
+  }
+  return out;
+}
+
+/**
+ * gpui의 색 타입(`#…`)으로 좁힌다.
+ *
+ * @param {string | undefined} value
+ * @param {`#${string}`} fallback
+ * @returns {`#${string}`}
+ */
+export function hexColor(value, fallback) {
+  return value !== undefined && isHex(value) ? value : fallback;
+}
+
+/**
+ * @param {string} value
+ * @returns {value is `#${string}`}
+ */
+function isHex(value) {
+  return value.startsWith("#");
+}

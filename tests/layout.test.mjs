@@ -33,7 +33,7 @@ const DEFAULT_MODS = [
 // 이 저장소가 제공하는 mod
 const OWN_MODS = ["factory-files", "factory-viewer", "factory-status"];
 // 아직 main.js가 없어도 되는 mod. Task 2.4·2.5가 끝나면 여기서 지웁니다.
-const PENDING_MODS = /** @type {string[]} */ (["factory-files"]);
+const PENDING_MODS = /** @type {string[]} */ ([]);
 
 /** @param {LayoutNode} n @returns {LayoutNode[]} */
 const walk = (n) => [n, ...[...(n.children ?? []), ...(n.floating ?? [])].flatMap(walk)];
