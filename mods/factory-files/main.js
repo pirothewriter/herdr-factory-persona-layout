@@ -18,7 +18,7 @@ import {
   startArgs,
   visibleRows,
 } from "./browse.js";
-import { SELECTED_KEY, mergeSelected } from "./selection.js";
+import { SELECTED_KEY, isSelectedRow, mergeSelected, selectedKey } from "./selection.js";
 import { buildTree, kindOf, splitNul } from "./tree.js";
 
 const TIMEOUT = 10000;
@@ -189,10 +189,11 @@ export default class FactoryFiles extends View {
     });
   }
 
-  row({ node, depth }, colors) {
+  row({ node, depth }, colors, selected) {
     const dir = node.type === "dir";
     const kind = node.type === "file" ? kindOf(node.name) : "other";
     const clickable = dir || kind !== "other";
+    const opened = isSelectedRow(selected, this.root, node);
     return h_flex()
       .id(rowId(node))
       .h(26)
@@ -204,7 +205,7 @@ export default class FactoryFiles extends View {
       .when(clickable, (el) =>
         el
           .cursor_pointer()
-          .hover((s) => s.bg(colors.hover))
+          .hover((s) => s.bg(opened ? colors.selected : colors.hover))
           .on_click((_e, cx) => {
             if (dir) return this.toggle(node.path, cx);
             const path = absolutePath(this.root, node.path);
@@ -213,6 +214,10 @@ export default class FactoryFiles extends View {
           }),
       )
       .when(!clickable, (el) => el.text_color(colors.dim))
+      // 지금 연 파일: 배경과 왼쪽 막대. 막대 폭만큼 안쪽 여백을 줄여 글자 위치는 그대로 둔다.
+      .when(opened, (el) =>
+        el.bg(colors.selected).border_l(3).border_color(colors.accent).pl(5 + depth * 14).font_semibold(),
+      )
       .child(div().w(12).flex_none().text_size(9).child(dir ? (this.expanded.has(node.path) ? "▼" : "▶") : ""))
       .child(div().flex_1().min_w(0).truncate().child(node.name));
   }
@@ -232,9 +237,13 @@ export default class FactoryFiles extends View {
       dim: hexColor(t.dim, "#9aa1aa"),
       hover: hexColor(t.hover, "#23272d"),
       border: hexColor(t.border, "#23272d"),
+      selected: hexColor(t.selected, "#2f3640"),
+      accent: hexColor(t.accent, "#7aa2f7"),
     };
     const message = this.message();
     const rows = this.phase === "ready" ? visibleRows(this.tree, this.expanded) : [];
+    // 여기서는 읽기만 한다. 선택이 바뀌면 setShared가 모든 mod를 다시 그린다.
+    const selected = selectedKey(shared(SELECTED_KEY), focused()?.space);
     const title = this.phase === "ready" ? this.root.split("/").filter(Boolean).pop() ?? this.root : "";
     return v_flex()
       .id("factory-files")
@@ -271,7 +280,7 @@ export default class FactoryFiles extends View {
           .min_h(0)
           .overflow_y_scrollbar()
           .py(4)
-          .children(rows.map((r) => this.row(r, colors)))
+          .children(rows.map((r) => this.row(r, colors, selected)))
           .when(Boolean(message), (el) =>
             el.child(div().px(10).py(6).text_size(12).text_color(colors.dim).child(message)),
           ),

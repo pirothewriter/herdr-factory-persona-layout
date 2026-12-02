@@ -1,6 +1,6 @@
 // 탐색기→뷰어 선택 전달(shared 값 병합)의 순수 로직 검사
 import { describe, expect, it } from "vitest";
-import { SELECTED_KEY, mergeSelected } from "../mods/factory-files/selection.js";
+import { SELECTED_KEY, isSelectedRow, mergeSelected, selectedKey } from "../mods/factory-files/selection.js";
 import { SELECTED_KEY as VIEWER_SELECTED_KEY, pickSelected } from "../mods/factory-viewer/doc.js";
 
 const SEED = Number(process.env.FACTORY_SEED ?? 20261202);
@@ -135,5 +135,78 @@ describe("mergeSelected", () => {
       for (const id of expectedKeys) if (id !== space) expect(result[id]).toEqual(snapshot[id]);
       expect(mergeSelected(result, space, path, at, live)).toEqual(result);
     }
+  });
+});
+
+// 탐색기에서 "지금 연 파일" 행을 가려내는 판정. 틀리면 엉뚱한 파일이 열린 것처럼 보인다.
+describe("selectedKey / isSelectedRow", () => {
+  const file = { type: /** @type {const} */ ("file"), path: "doc/Spec.md" };
+  const value = { a: { path: "c:/repo/doc/Spec.md", at: 1 } };
+
+  /**
+   * @param {unknown} shared
+   * @param {string | null | undefined} space
+   * @param {string} root
+   * @param {{ type: "dir" | "file" | "more", path: string }} node
+   */
+  const marked = (shared, space, root, node) => isSelectedRow(selectedKey(shared, space), root, node);
+
+  it("현재 space에서 고른 파일의 행", () => {
+    expect(marked(value, "a", "c:/repo", file)).toBe(true);
+  });
+
+  // git이 돌려준 root와 영속값의 표기(구분자·대소문자·접두·끝 슬래시)는 다를 수 있다.
+  it.each([
+    ["root 대문자 드라이브", "c:/repo/doc/Spec.md", "C:/repo"],
+    ["root 대소문자", "c:/repo/doc/Spec.md", "c:/Repo"],
+    ["선택 경로 대소문자", "C:/REPO/DOC/SPEC.MD", "c:/repo"],
+    ["선택 경로 역슬래시", "C:\\repo\\doc\\Spec.md", "c:/repo"],
+    ["선택 경로 verbatim 접두", "\\\\?\\C:\\repo\\doc\\Spec.md", "c:/repo"],
+    ["root 끝 슬래시", "c:/repo/doc/Spec.md", "c:/repo/"],
+    ["드라이브 루트 저장소", "c:/doc/Spec.md", "C:/"],
+  ])("표기만 다르면 같은 파일: %s", (_name, path, root) => {
+    expect(marked({ a: { path, at: 1 } }, "a", root, file)).toBe(true);
+  });
+
+  it.each([
+    ["다른 파일", "c:/repo/doc/Spec2.md"],
+    ["이름이 접미", "c:/repo/doc/aSpec.md"],
+    ["상위 폴더의 같은 이름", "c:/repo/Spec.md"],
+    ["더 깊은 같은 상대 경로", "c:/repo/sub/doc/Spec.md"],
+    ["다른 저장소의 같은 상대 경로", "c:/other/doc/Spec.md"],
+    ["빈 경로", ""],
+  ])("다른 경로는 표시하지 않음: %s", (_name, path) => {
+    expect(marked({ a: { path, at: 1 } }, "a", "c:/repo", file)).toBe(false);
+  });
+
+  // 폴더·생략 안내 행은 경로가 같아도 연 문서가 아니다.
+  it.each(/** @type {const} */ (["dir", "more"]))("%s 행은 표시하지 않음", (type) => {
+    expect(marked(value, "a", "c:/repo", { type, path: "doc/Spec.md" })).toBe(false);
+  });
+
+  // space마다 선택이 따로다. 다른 space의 선택이 보이면 뷰어 내용과 어긋난다.
+  it.each([
+    ["다른 space", value, "b"],
+    ["space 없음", value, undefined],
+    ["space null", { null: value.a }, null],
+    ["space 빈 문자열", { "": value.a }, ""],
+    ["원형 속성 이름", {}, "__proto__"],
+    ["값 undefined", undefined, "a"],
+    ["값 null", null, "a"],
+    ["값 배열", Object.assign([], value), "a"],
+    ["값 문자열", "c:/repo/doc/Spec.md", "a"],
+    ["항목 null", { a: null }, "a"],
+    ["항목 문자열", { a: "c:/repo/doc/Spec.md" }, "a"],
+    ["path 없음", { a: { at: 1 } }, "a"],
+    ["path 숫자", { a: { path: 1, at: 1 } }, "a"],
+  ])("선택 없음: %s", (_name, shared, space) => {
+    expect(selectedKey(shared, space)).toBeNull();
+    expect(marked(shared, space, "c:/repo", file)).toBe(false);
+  });
+
+  // 탐색기가 쓰는 값(mergeSelected)을 그대로 읽어 같은 행을 찾아야 한다.
+  it("mergeSelected로 왕복", () => {
+    const next = mergeSelected(undefined, "a", "c:/repo/한글 폴더/문서.md", 1, ["a"]);
+    expect(marked(next, "a", "c:/repo", { type: "file", path: "한글 폴더/문서.md" })).toBe(true);
   });
 });
