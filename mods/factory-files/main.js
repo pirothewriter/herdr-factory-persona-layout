@@ -1,10 +1,11 @@
 // 포커스한 터미널의 저장소를 트리로 보여준다. md는 뷰어에 넘기고 html은 브라우저로 연다.
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { checking, exec, focused, home, props, readTextFile, run, setShared, shared, spaces, theme, watchFolder } from "herdr";
 import {
   NOT_REPO,
   absolutePath,
+  assetsAvailable,
   errorWatchDir,
   followRoot,
   hexColor,
@@ -16,6 +17,7 @@ import {
   relativePath,
   rowId,
   startArgs,
+  titleLetters,
   visibleRows,
 } from "./browse.js";
 import { SELECTED_KEY, isSelectedRow, mergeSelected, selectedKey } from "./selection.js";
@@ -25,6 +27,12 @@ const TIMEOUT = 10000;
 const DEBOUNCE = 500;
 // 저장소 설정의 fsmonitor 훅이 실행되지 않게 한다(기본 files mod와 같음).
 const GIT = ["-c", "core.fsmonitor=false"];
+// svg()는 글자색으로 칠하므로 색은 파일이 아니라 theme()에서 온다. 경로는 리터럴로 쓴다(tests/assets.test.mjs).
+const ASSETS = {
+  tip: "mods/factory-files/row-tip.svg",
+  closed: "mods/factory-files/caret-closed.svg",
+  open: "mods/factory-files/caret-open.svg",
+};
 
 export default class FactoryFiles extends View {
   init(_props, cx) {
@@ -42,7 +50,14 @@ export default class FactoryFiles extends View {
     this.watching = null; // 현재 감시. 객체 자체가 토큰이라 바뀌면 낡은 루프가 끝난다
     this.loadingSeq = null; // 진행 중인 조회의 seq
     this.stale = false; // 조회 중에 감시 이벤트가 와서 한 번 더 읽어야 함
+    this.assets = false; // 에셋이 확인되기 전에는 텍스트 글리프로 그린다
     this.sync(cx);
+    // check는 읽기가 끝나기 전에 mod를 내려 경고가 나므로 건너뛴다.
+    if (checking()) return;
+    cx.spawn(async (cx) => {
+      this.assets = await assetsAvailable(home(), Object.values(ASSETS), (path) => readTextFile(path));
+      cx.notify();
+    });
   }
 
   // 보여줄 대상이 바뀐 경우에만 다시 읽는다. render에서도 부른다.
@@ -194,18 +209,38 @@ export default class FactoryFiles extends View {
     const kind = node.type === "file" ? kindOf(node.name) : "other";
     const clickable = dir || kind !== "other";
     const opened = isSelectedRow(selected, this.root, node);
+    // 화살표 모양 행: 네이티브 사각형 + 오른쪽 끝 삼각형. 삼각형이 안 그려져도 사각형 강조는 남는다.
+    const body = h_flex()
+      .flex_1()
+      .min_w(0)
+      .h_full()
+      .items_center()
+      .gap(6)
+      .pl(8 + depth * 14)
+      .pr(2)
+      // 지금 연 파일: 산호 면과 왼쪽 막대. 막대 폭만큼 안쪽 여백을 줄여 글자 위치는 그대로 둔다.
+      .when(opened, (el) =>
+        el
+          .bg(colors.face)
+          .text_color(colors.ink)
+          .border_l(3)
+          .border_color(colors.foreground)
+          .pl(5 + depth * 14)
+          .font_semibold(),
+      )
+      .child(h_flex().w(22).flex_none().justify_center().child(this.marker(node, kind, colors)))
+      .child(div().flex_1().min_w(0).truncate().child(node.name));
     return h_flex()
       .id(rowId(node))
       .h(26)
       .flex_none()
       .items_center()
-      .gap(6)
-      .pl(8 + depth * 14)
-      .pr(8)
+      .pr(2)
       .when(clickable, (el) =>
         el
           .cursor_pointer()
-          .hover((s) => s.bg(opened ? colors.selected : colors.hover))
+          // 선택 행은 hover에도 화살표 모양을 유지한다.
+          .when(!opened, (row) => row.hover((s) => s.bg(colors.hover)))
           .on_click((_e, cx) => {
             if (dir) return this.toggle(node.path, cx);
             const path = absolutePath(this.root, node.path);
@@ -214,12 +249,52 @@ export default class FactoryFiles extends View {
           }),
       )
       .when(!clickable, (el) => el.text_color(colors.dim))
-      // 지금 연 파일: 배경과 왼쪽 막대. 막대 폭만큼 안쪽 여백을 줄여 글자 위치는 그대로 둔다.
-      .when(opened, (el) =>
-        el.bg(colors.selected).border_l(3).border_color(colors.accent).pl(5 + depth * 14).font_semibold(),
-      )
-      .child(div().w(12).flex_none().text_size(9).child(dir ? (this.expanded.has(node.path) ? "▼" : "▶") : ""))
-      .child(div().flex_1().min_w(0).truncate().child(node.name));
+      .child(body)
+      .child(
+        div()
+          .w(10)
+          .h_full()
+          .flex_none()
+          .when(opened && this.assets, (el) => el.child(svg(ASSETS.tip).w(10).h(26).text_color(colors.face))),
+      );
+  }
+
+  // 이름 앞 칸: 폴더는 접힘 화살표, md·html은 종류 표지. 표지는 글자라서 네이티브로 그린다.
+  marker(node, kind, colors) {
+    if (node.type === "dir") {
+      const open = this.expanded.has(node.path);
+      return this.assets
+        ? svg(open ? ASSETS.open : ASSETS.closed).size(10).flex_none().text_color(colors.sage)
+        : div().text_size(9).text_color(colors.sage).child(open ? "▼" : "▶");
+    }
+    if (kind === "other") return div();
+    const md = kind === "md";
+    return div()
+      .flex_none()
+      .px(1)
+      .border_1()
+      .border_color(colors.foreground)
+      .bg(md ? colors.background : colors.foreground)
+      .text_color(md ? colors.foreground : colors.background)
+      .text_size(9)
+      .font_bold()
+      .child(md ? "MD" : "WEB");
+  }
+
+  title(colors) {
+    return h_flex()
+      .flex_none()
+      .items_center()
+      .gap(1)
+      .children(
+        titleLetters("FILES").map(({ char, size, inverted }) =>
+          div()
+            .text_size(size)
+            .font_bold()
+            .when(inverted, (el) => el.px(2).bg(colors.sage).text_color(colors.ink))
+            .child(char),
+        ),
+      );
   }
 
   message() {
@@ -237,8 +312,11 @@ export default class FactoryFiles extends View {
       dim: hexColor(t.dim, "#9aa1aa"),
       hover: hexColor(t.hover, "#23272d"),
       border: hexColor(t.border, "#23272d"),
-      selected: hexColor(t.selected, "#2f3640"),
-      accent: hexColor(t.accent, "#7aa2f7"),
+      background: hexColor(t.background, "#0f1114"),
+      // layout colors의 input(산호)·accent_foreground(먹)·done(세이지)
+      face: hexColor(t.input, "#c8645c"),
+      ink: hexColor(t.accent_foreground, "#15171b"),
+      sage: hexColor(t.done, "#6dbb92"),
     };
     const message = this.message();
     const rows = this.phase === "ready" ? visibleRows(this.tree, this.expanded) : [];
@@ -261,7 +339,7 @@ export default class FactoryFiles extends View {
           .px(10)
           .border_b(1)
           .border_color(colors.border)
-          .child(div().flex_none().font_semibold().child("FILES"))
+          .child(this.title(colors))
           .child(div().flex_1().min_w(0).truncate().text_right().text_size(12).text_color(colors.dim).child(title)),
       )
       .when(Boolean(this.notice), (el) =>

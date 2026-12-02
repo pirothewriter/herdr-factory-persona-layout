@@ -5,6 +5,7 @@ import {
   BROWSER_REJECTED,
   NOT_REPO,
   absolutePath,
+  assetsAvailable,
   browserPath,
   followRoot,
   hexColor,
@@ -17,6 +18,7 @@ import {
   relativePath,
   rowId,
   startArgs,
+  titleLetters,
   visibleRows,
 } from "../mods/factory-files/browse.js";
 import { buildTree, isIgnoredEvent } from "../mods/factory-files/tree.js";
@@ -470,6 +472,46 @@ describe("errorWatchDir", () => {
   it("홈, 홈의 상위, 드라이브 루트, 빈 값은 null", () => {
     for (const dir of ["c:/users/u/", "C:\\Users", "C:\\", "D:\\", "/", "", null]) {
       expect(errorWatchDir(dir, "C:\\Users\\u")).toBe(null);
+    }
+  });
+});
+
+describe("assetsAvailable", () => {
+  const paths = ["mods/factory-files/a.svg", "mods/factory-files/b.svg"];
+
+  // 앱은 없는 에셋을 빈칸으로 그리므로, 설정 폴더에 모두 있을 때만 글리프를 에셋으로 바꿔야 합니다.
+  it("설정 폴더 아래의 파일이 모두 읽히면 true", async () => {
+    /** @type {string[]} */
+    const read = [];
+    const ok = await assetsAvailable("C:\\Users\\u", paths, async (p) => {
+      read.push(p);
+      return "<svg/>";
+    });
+    expect(ok).toBe(true);
+    expect(read).toEqual(paths.map((p) => `c:/Users/u/.config/herdr-app/${p}`));
+  });
+
+  // 하나라도 없거나 읽기가 실패하면 폴더 표시가 사라지지 않도록 글리프를 유지합니다.
+  it("하나라도 없거나(null) 읽기가 reject하면 false", async () => {
+    expect(await assetsAvailable("C:/u", paths, async (p) => (p.endsWith("b.svg") ? null : "<svg/>"))).toBe(false);
+    expect(await assetsAvailable("C:/u", paths, async () => Promise.reject(new Error("denied")))).toBe(false);
+  });
+});
+
+describe("titleLetters", () => {
+  // 가운데 한 글자만 반전해야 목업의 제목 장식이 됩니다.
+  it("글자마다 크기를 주고 가운데 글자만 반전", () => {
+    const letters = titleLetters("FILES");
+    expect(letters.map((l) => l.char).join("")).toBe("FILES");
+    expect(letters.map((l) => l.inverted)).toEqual([false, false, true, false, false]);
+    expect(new Set(letters.map((l) => l.size)).size).toBeGreaterThan(1);
+  });
+
+  // 30px 헤더에 들어가야 하고 읽혀야 합니다. 긴 제목에서도 크기가 undefined가 되면 안 됩니다.
+  it("크기는 12~17px 안에서 반복", () => {
+    for (const { size } of titleLetters("ABCDEFGHIJKL")) {
+      expect(size).toBeGreaterThanOrEqual(12);
+      expect(size).toBeLessThanOrEqual(17);
     }
   });
 });

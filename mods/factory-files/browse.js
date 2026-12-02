@@ -203,6 +203,37 @@ export function rowId(node) {
 }
 
 /**
+ * 에셋이 설정 폴더에 모두 있는지. 앱은 없는 에셋을 오류 없이 빈칸으로 그리므로, 확인되기 전에는 글리프를 쓴다.
+ *
+ * @param {string} home
+ * @param {string[]} paths 설정 폴더 기준 경로
+ * @param {(path: string) => Promise<string | null>} read readTextFile
+ * @returns {Promise<boolean>}
+ */
+export async function assetsAvailable(home, paths, read) {
+  try {
+    const texts = await Promise.all(paths.map((path) => read(absolutePath(home, `.config/herdr-app/${path}`))));
+    return texts.every((text) => text !== null);
+  } catch {
+    return false;
+  }
+}
+
+// 제목 글자 크기. 목업 v4의 불규칙한 비율을 13px 기준으로 옮긴 값.
+const TITLE_SIZES = [13, 16, 12, 15, 13, 15, 12, 14];
+
+/**
+ * 제목 장식: 글자마다 크기가 다르고 가운데 한 글자를 반전한다.
+ *
+ * @param {string} title
+ * @returns {{ char: string, size: number, inverted: boolean }[]}
+ */
+export function titleLetters(title) {
+  const middle = Math.floor(title.length / 2);
+  return [...title].map((char, i) => ({ char, size: TITLE_SIZES[i % TITLE_SIZES.length], inverted: i === middle }));
+}
+
+/**
  * 화면에 그릴 행. 접힌 폴더의 자식은 만들지 않는다.
  *
  * @param {TreeNode[]} nodes
