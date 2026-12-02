@@ -1,0 +1,16 @@
+{
+  "name": "herdr-custom-ui",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "check": "node scripts/check.mjs",
+    "sync": "node scripts/sync.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
