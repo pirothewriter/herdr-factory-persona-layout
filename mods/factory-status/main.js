@@ -65,10 +65,11 @@ const cell = (t, item, last, calm) => {
   let box = h_flex().items_center().gap(4);
   box = last ? box.min_w(0) : box.flex_none();
   if (pill === "hot") box = box.h(18).px(4).border_1().border_color(color(t.solid)).bg(color(t.solid)).text_color(color(t.solid_foreground));
-  const pulse = pulseFor(item, calm);
-  if (pulse) box = box.loop("opacity", pulse);
   else if (pill === "ok") box = box.h(18).px(4).border_1().border_color(color(t.dim));
   else if (alert) box = box.text_color(color(t.blocked));
+  // 점멸은 스타일 분기와 별개다. calm이면 pulse가 null이라 분기 결과가 그대로 남는다.
+  const pulse = pulseFor(item, calm);
+  if (pulse) box = box.loop("opacity", pulse);
   if (mark) box = box.child(diamond(t, mark));
   return box.child(label);
 };

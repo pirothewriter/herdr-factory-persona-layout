@@ -28,6 +28,7 @@
     "idle": "#9aa1aa",
     "unknown": "#9aa1aa"
   },
+  "preview": "layouts/factory.svg",
   "titlebar": "none",
   "traffic_lights": [
     12,

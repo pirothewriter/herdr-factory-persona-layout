@@ -327,3 +327,14 @@ describe("노드 룩", () => {
     expect(COLOR_NAMES).toContain(pane.border.color);
   });
 });
+
+describe("설정 화면 preview", () => {
+  // 앱은 존재하지 않는 preview 파일을 가리키면 layout을 거부할 수 있으므로, 키가 있으면 파일이 있어야 합니다.
+  it("preview 키가 있고 그 파일이 존재", () => {
+    const { preview } = /** @type {{ preview?: string }} */ (/** @type {unknown} */ (layoutJson));
+    expect(preview, "preview 키가 있어야 설정 화면에 그림이 나옵니다").toBeDefined();
+    if (preview === undefined) return;
+    expect(preview).toMatch(/^layouts\/[^/]+\.(svg|png)$/);
+    expect(fs.existsSync(path.resolve(import.meta.dirname, "..", preview)), preview).toBe(true);
+  });
+});
