@@ -90,7 +90,7 @@ export function changeRows(model, expanded) {
 export function flowSteps(model) {
   const flow = model?.flow;
   if (!flow || flow.length === 0) return { empty: "작성되지 않았습니다. PR을 만들 때 작성자가 04-flow.json에 남깁니다." };
-  return flow.map((s, i) => ({ n: i + 1, text: s.text, files: (s.files ?? []).join(" · "), loop: s.loop === true }));
+  return flow.map((s, i) => ({ n: i + 1, text: s.text, files: (s.files ?? []).join(" · "), loop: s.loop === true, loopNote: s.loop === true ? "자동 반복" : "" }));
 }
 
 /** @param {ChangeModel} model */

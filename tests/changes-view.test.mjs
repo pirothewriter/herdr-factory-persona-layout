@@ -183,10 +183,17 @@ describe("flowSteps", () => {
   it("번호·files·loop", () => {
     const r = flowSteps(model([], { flow: [{ text: "읽는다", files: ["a.js", "b.js"] }, { text: "반복", loop: true }, { text: "끝", files: ["c.js"], loop: false }] }));
     expect(r).toEqual([
-      { n: 1, text: "읽는다", files: "a.js · b.js", loop: false },
-      { n: 2, text: "반복", files: "", loop: true },
-      { n: 3, text: "끝", files: "c.js", loop: false },
+      { n: 1, text: "읽는다", files: "a.js · b.js", loop: false, loopNote: "" },
+      { n: 2, text: "반복", files: "", loop: true, loopNote: "자동 반복" },
+      { n: 3, text: "끝", files: "c.js", loop: false, loopNote: "" },
     ]);
+  });
+  // 존재 이유: 색만으로 구분하지 않도록 loop 단계에만 글자 표지가 붙고, loop 미지정·false는 빈 문자열.
+  it("loopNote는 loop가 true인 단계만 '자동 반복'", () => {
+    const r = flowSteps(model([], { flow: [{ text: "가", files: ["x.js"] }, { text: "나", loop: true, files: ["y.js"] }, { text: "다", loop: false }] }));
+    if (!Array.isArray(r)) throw new Error("배열이어야 함");
+    expect(r.map((x) => x.loopNote)).toEqual(["", "자동 반복", ""]);
+    expect(r.map((x) => [x.n, x.text, x.files])).toEqual([[1, "가", "x.js"], [2, "나", "y.js"], [3, "다", ""]]);
   });
 });
 
@@ -257,7 +264,7 @@ describe("평문 규칙", () => {
     const strings = [];
     /** @param {unknown} v */
     const walk = (v) => { if (typeof v === "string") strings.push(v); else if (v && typeof v === "object") Object.values(v).forEach(walk); };
-    walk(TABS); walk(headline(m)); walk(changeRows(m, new Set(["test"]))); walk(flowSteps(m)); walk(flowSteps(model([])));
+    walk(TABS); walk(headline(m)); walk(changeRows(m, new Set(["test"]))); walk(flowSteps(m)); walk(flowSteps(model([]))); walk(flowSteps(model([], { flow: [{ text: "반복", loop: true }] })));
     walk(readingRows(m)); walk(errorsNote(m));
     for (const s of /** @type {const} */ (["loading", "empty", "noRepo", "error"])) walk(statusLine(s, "사유"));
     expect(strings.length).toBeGreaterThan(20);
