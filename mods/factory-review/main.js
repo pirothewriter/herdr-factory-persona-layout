@@ -1,10 +1,10 @@
-// PR 변경 요약 패널: 작업 폴더의 git 변경과 04-flow.json 을 읽어 세 탭(무엇이 바뀌었나·어떻게 동작하나·읽는 순서)으로 보여 주는 mod (읽기 전용)
+// PR 변경 요약 패널: 작업 폴더의 git 변경과 04-flow.json 을 읽어 탭 없는 한 화면(요약·흐름 도표·읽는 순서)으로 보여 주는 mod (읽기 전용)
 // 계산은 changes-load·changes-view·tasks·watch 가 하고, 이 파일은 읽기 연결·watch·render만 한다. 모든 글자는 평문이다.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, exec, props, readTextFile, run, theme, watchFolder } from "herdr";
 import { loadChanges } from "./changes-load.js";
-import { TABS, changeRows, errorsNote, flowSteps, headline, readingRows, statusLine } from "./changes-view.js";
+import { errorsNote, flowSteps, headline, readingRows, statusLine } from "./changes-view.js";
 import { isSafeSlug, parseRuns, pickSlug } from "./tasks.js";
 import { isRelevantEvent, localDate, watchDirs } from "./watch.js";
 
@@ -65,10 +65,6 @@ export default class FactoryReview extends View {
     /** noRepo·error 의 사유 */
     this.detail = "";
     this.runsFailed = false;
-    /** @type {string} 선택된 탭 id */
-    this.tab = "changes";
-    /** @type {Set<string>} 펼친 그룹 id */
-    this.expanded = new Set();
     this.picking = false;
     this.seq = 0;
     this.reloading = false;
@@ -80,9 +76,6 @@ export default class FactoryReview extends View {
     this.watchedSlug = undefined;
     this.watchFailed = false;
     this.debouncing = false;
-    /** render 가 정하는 강조 색(calm이면 중립색). 탭 본문이 쓴다 */
-    /** @type {`#${string}`} */
-    this.accent = ACCENT;
     /** @type {string} unit·repo·base prop 을 합친 키. 바뀌면 다시 읽는다 */
     this.readKey = "";
   }
@@ -112,7 +105,6 @@ export default class FactoryReview extends View {
     this.phase = "loading";
     this.detail = "";
     this.runsFailed = false;
-    this.expanded.clear();
     this.picking = false;
     this.watchedSlug = undefined;
     this.watchFailed = false;
@@ -204,7 +196,7 @@ export default class FactoryReview extends View {
   }
 
   /**
-   * 다른 slug로 바꾼다. 이전 slug의 모델·펼침 상태는 버린다.
+   * 다른 slug로 바꾼다. 이전 slug의 모델은 버린다.
    *
    * @param {string | null} slug
    */
@@ -212,7 +204,6 @@ export default class FactoryReview extends View {
     this.slug = slug;
     this.model = null;
     this.phase = "loading";
-    this.expanded.clear();
   }
 
   /**
@@ -295,63 +286,27 @@ export default class FactoryReview extends View {
   }
 
   /**
-   * 그룹 한 개의 "외 n개" 펼침을 토글한다.
+   * 흐름 도표: 단계 카드를 위에서 아래로 쌓고 사이에 "↓", 반복 구간 끝에 "↺ 자동 반복" 한 줄.
    *
-   * @param {string} id
-   * @param {import("gpui-kit").Context} cx
-   */
-  toggle(id, cx) {
-    if (!this.expanded.delete(id)) this.expanded.add(id);
-    cx.notify();
-  }
-
-  /**
-   * @param {ReturnType<typeof palette>} c
-   * @param {import("./changes.js").ChangeModel} model
-   */
-  changesTab(c, model) {
-    const rows = changeRows(model, this.expanded);
-    if (rows.length === 0) return [div().p(12).text_color(c.muted).child("바뀐 파일이 없습니다")];
-    return rows.map((g) => v_flex().flex_none().mb(10).border_1().border_color(c.border).bg(c.card)
-      .child(v_flex().px(10).py(6).gap(2).border_b_1().border_color(c.border)
-        .child(h_flex().items_baseline().gap(8)
-          .when(g.tag !== "", (el) => el.child(div().flex_none().px(6).bg(this.accent).text_color(INK).text_size(11).child(g.tag)))
-          .child(div().flex_1().min_w(0).text_color(c.fg).child(g.title)))
-        .child(div().text_size(11.5).text_color(c.dim).child(g.meta)))
-      .children(g.lines.map((l, i) => h_flex().id(`file-${g.group}-${i}`).items_baseline().gap(8).px(10).py(4)
-        .child(div().flex_1().min_w(0).truncate().text_color(c.fg).text_size(12.5).child(l.name))
-        .when(l.note !== "", (el) => el.child(div().flex_none().text_size(11).text_color(c.dim).child(l.note)))
-        .child(div().flex_none().text_size(11.5).text_color(c.muted).whitespace_nowrap().child(l.count))))
-      .when(g.hidden > 0, (el) => el.child(
-        div().id(`more-${g.group}`).px(10).py(5).cursor_pointer().text_size(11.5).text_color(c.muted)
-          .hover((s) => s.text_color(c.fg))
-          .on_click((_e, cx) => this.toggle(g.group, cx))
-          .child(`외 ${g.hidden}개`),
-      ))
-      .when(g.hidden === 0 && this.expanded.has(g.group), (el) => el.child(
-        div().id(`less-${g.group}`).px(10).py(5).cursor_pointer().text_size(11.5).text_color(c.muted)
-          .hover((s) => s.text_color(c.fg))
-          .on_click((_e, cx) => this.toggle(g.group, cx))
-          .child("접기"),
-      )));
-  }
-
-  /**
    * @param {ReturnType<typeof palette>} c
    * @param {import("./changes.js").ChangeModel} model
    */
   flowTab(c, model) {
     const steps = flowSteps(model);
     if (!Array.isArray(steps)) return [div().p(12).text_color(c.muted).child(steps.empty)];
-    return steps.map((s) => h_flex().id(`step-${s.n}`).flex_none().items_start().gap(10).mb(8).px(10).py(6).bg(c.card).border_1()
-      .border_color(s.loop ? c.warn : c.border)
-      .child(div().flex_none().w(22).h(22).rounded_full().flex().items_center().justify_center().text_size(12)
-        .bg(s.loop ? c.warn : c.raised).text_color(s.loop ? INK : c.fg).child(String(s.n)))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .child(h_flex().items_baseline().gap(8)
-          .child(div().min_w(0).text_color(s.loop ? c.warn : c.fg).child(s.text))
-          .when(s.loopNote !== "", (el) => el.child(div().flex_none().px(6).border_1().border_color(c.warn).text_color(c.warn).text_size(11).child(s.loopNote))))
-        .when(s.files !== "", (el) => el.child(div().text_size(11).text_color(c.dim).child(s.files)))));
+    return steps.flatMap((s) => [
+      h_flex().id(`step-${s.n}`).flex_none().items_start().gap(10).px(10).py(6).bg(c.card).border_1()
+        .border_color(s.loop ? c.warn : c.border)
+        .child(div().flex_none().w(22).h(22).rounded_full().flex().items_center().justify_center().text_size(12)
+          .bg(s.loop ? c.warn : c.raised).text_color(s.loop ? INK : c.fg).child(String(s.n)))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(h_flex().items_baseline().gap(8)
+            .child(div().min_w(0).text_color(s.loop ? c.warn : c.fg).child(s.text))
+            .when(s.loopNote !== "", (el) => el.child(div().flex_none().px(6).border_1().border_color(c.warn).text_color(c.warn).text_size(11).child(s.loopNote))))
+          .when(s.files !== "", (el) => el.child(div().text_size(11).text_color(c.dim).child(s.files)))),
+      ...(s.loopEnd ? [div().id(`repeat-${s.n}`).flex_none().px(10).py(2).text_size(11).text_color(c.warn).child("↺ 자동 반복")] : []),
+      ...(s.next ? [div().id(`down-${s.n}`).flex_none().px(10).py(2).text_size(11).text_color(c.muted).child("↓")] : []),
+    ]);
   }
 
   /**
@@ -371,7 +326,7 @@ export default class FactoryReview extends View {
   }
 
   /**
-   * 스크롤 영역 안: 상태 안내, 또는 요약·오류 한 줄·탭·탭 본문.
+   * 스크롤 영역 안: 상태 안내, 또는 요약·오류 한 줄·흐름 도표·읽는 순서.
    *
    * @param {ReturnType<typeof palette>} c
    */
@@ -386,18 +341,12 @@ export default class FactoryReview extends View {
       return [note(statusLine("loading", ""))];
     }
     const errors = errorsNote(model);
-    const content = this.tab === "flow" ? this.flowTab(c, model) : this.tab === "reading" ? this.readingTab(c, model) : this.changesTab(c, model);
     return [
       div().flex_none().mb(4).text_color(c.fg).text_size(14).child(headline(model)),
       ...(errors !== "" ? [div().flex_none().mb(6).text_size(12).text_color(c.warn).child(errors)] : []),
-      h_flex().flex_none().gap(6).mt(6).mb(10)
-        .children(TABS.map((t) => div().id(`tab-${t.id}`).flex_none().px(10).py(4).cursor_pointer().border_1()
-          .border_color(t.id === this.tab ? this.accent : c.border)
-          .when(t.id === this.tab, (el) => el.bg(this.accent).text_color(INK))
-          .when(t.id !== this.tab, (el) => el.text_color(c.muted).hover((s) => s.text_color(c.fg)))
-          .on_click((_e, cx) => { this.tab = t.id; cx.notify(); })
-          .child(t.label))),
-      ...content,
+      v_flex().flex_none().mt(6).mb(10).children(this.flowTab(c, model)),
+      div().flex_none().mb(4).text_size(11).text_color(c.muted).child("읽는 순서"),
+      ...this.readingTab(c, model),
     ];
   }
 
@@ -421,7 +370,6 @@ export default class FactoryReview extends View {
     // calm이면 강조 색을 쓰지 않는다(현재 화면에 모션은 없고, 강조 색 대신 중립 테두리만 남긴다).
     const calm = isCalm(given);
     const accent = calm ? c.fg : ACCENT;
-    this.accent = accent;
     const root = v_flex().id("factory-review").size_full().min_h(0).overflow_hidden()
       .bg(c.frame).text_color(c.fg).text_size(13).font_family(FONT);
     if (factory === null) return root.child(div().p(12).text_color(c.muted).child("factory prop 누락"));
