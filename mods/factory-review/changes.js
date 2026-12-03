@@ -48,14 +48,31 @@
 /** @typedef {{ from: string, to: string, label?: string }} FlowState */
 
 /**
- * 화면이 그리는 변경 모델(부분: 후속 task가 확장한다).
+ * 읽는 순서 한 항목. role 은 이 모듈에서 채우지 않는다(화면이 파일명 규칙 사전으로 채운다).
+ * untested 는 "이 PR에서 바뀐 테스트가 없다"는 사실만 뜻한다. 기존 테스트가 덮고 있을 수 있어 "테스트가 없다"는 뜻이 아니다.
+ * @typedef {object} ReadingItem
+ * @property {string} path
+ * @property {string} [role]
+ * @property {string | null} test 짝이 된 변경 테스트 경로
+ * @property {boolean} untested 변경된 JS 소스인데 이 PR에서 바뀐 짝 테스트가 없음
+ * @property {boolean} [cycle] 의존 순환에 걸려 경로순으로 붙은 항목
+ */
+
+/**
+ * 화면·PR 본문이 공유하는 변경 모델.
  * @typedef {object} ChangeModel
+ * @property {string} base
+ * @property {string} head
  * @property {ChangeTotals} totals
  * @property {string} summary
+ * @property {(ChangeFile & { kind: ChangeKind })[]} files
  * @property {ChangeGroup[]} groups
- * @property {FlowStep[]} flow
- * @property {FlowState[]} states
+ * @property {{ nodes: { path: string, kind: string }[], edges: { from: string, to: string }[], externals: string[] }} modules
+ * @property {ReadingItem[]} reading
+ * @property {FlowStep[] | null} flow
+ * @property {FlowState[] | null} states
  * @property {string[]} unverified
+ * @property {string[]} errors 일부 입력을 못 읽은 이유
  */
 
 /**
@@ -325,4 +342,279 @@ export function validateFlow(json) {
   }
 
   return { ok: true, flow, states, unverified, base, errors };
+}
+
+const MAX_SOURCE = 1024 * 1024;
+
+/** @param {string} path */
+const isJs = (path) => /\.m?js$/.test(path);
+/** 그래프·짝의 소스 후보: 변경된 .js/.mjs 중 test·data 가 아닌 것. @param {{ path: string, kind?: string }} x */
+const isSource = (x) => isJs(x.path) && x.kind !== "test" && x.kind !== "data";
+/** @param {{ path: string }} a @param {{ path: string }} b */
+const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+
+/**
+ * 소스에서 import·export-from 의 모듈 지정자를 뽑는다(`import … from`, `import "x"`, `export … from`, 여러 줄 포함).
+ * 한계: 완전한 파서가 아니다. 줄 맨 앞(공백 제외) `//`·`/*`·`*` 줄만 주석으로 건너뛰고, 줄 중간의 블록 주석·템플릿 문자열
+ * 안의 import 문구는 가려내지 못한다. 동적 `import()` 는 읽지 않는다.
+ * @param {unknown} source
+ * @returns {string[]}
+ */
+export function parseImports(source) {
+  if (typeof source !== "string") return [];
+  const text = source
+    .split(/\r?\n/)
+    .filter((line) => {
+      const t = line.trimStart();
+      return !(t.startsWith("//") || t.startsWith("/*") || t.startsWith("*"));
+    })
+    .join("\n");
+  const re = /(?:^|[\n;])[ \t]*(?:(?:import|export)\b[^'"`;=(]*?\bfrom\s*|import\s*)(["'])([^"'\n]+)\1/g;
+  return [...text.matchAll(re)].map((m) => m[2]);
+}
+
+/**
+ * `./`·`../` 로 시작하는 지정자만 fromPath 의 폴더 기준으로 정규화한다(구분자 `/`). 그 밖·저장소 루트 밖은 null. 확장자는 보충하지 않는다.
+ * @param {string} fromPath
+ * @param {unknown} spec
+ * @returns {string | null}
+ */
+export function resolveRelative(fromPath, spec) {
+  if (typeof fromPath !== "string" || typeof spec !== "string") return null;
+  if (!spec.startsWith("./") && !spec.startsWith("../")) return null;
+  const stack = fromPath.split("/").slice(0, -1).filter(Boolean);
+  for (const seg of spec.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") {
+      if (stack.length === 0) return null;
+      stack.pop();
+    } else stack.push(seg);
+  }
+  return stack.join("/");
+}
+
+/**
+ * readFile 을 안전하게 부른다. 못 읽으면 null 과 사유.
+ * @param {(path: string) => string | null} readFile
+ * @param {string} path
+ * @returns {{ text: string } | { error: string }}
+ */
+function safeRead(readFile, path) {
+  /** @type {unknown} */
+  let body;
+  try {
+    body = readFile(path);
+  } catch (e) {
+    return { error: `${path}: 읽지 못했습니다(${e instanceof Error ? e.message : String(e)})` };
+  }
+  if (typeof body !== "string") return { error: `${path}: 읽지 못했습니다` };
+  if (body.length > MAX_SOURCE) return { error: `${path}: 1 MiB 를 넘어 읽지 않았습니다` };
+  return { text: body };
+}
+
+/**
+ * 변경된 JS 소스(test·data 제외) 사이의 import 그래프. 간선은 변경 파일끼리만, 그 밖의 지정자는 externals.
+ * @param {(ChangeFile & { kind?: ChangeKind })[]} files
+ * @param {(path: string) => string | null} readFile
+ * @returns {{ nodes: { path: string, kind: string }[], edges: { from: string, to: string }[], externals: string[], errors: string[] }}
+ */
+export function buildGraph(files, readFile) {
+  const targets = files.filter(isSource);
+  const nodes = targets.map((x) => ({ path: x.path, kind: x.kind ?? "modified" }));
+  const known = new Set(nodes.map((n) => n.path));
+  /** @type {{ from: string, to: string }[]} */
+  const edges = [];
+  const seen = new Set();
+  const externals = new Set();
+  /** @type {string[]} */
+  const errors = [];
+  if (typeof readFile !== "function") return { nodes, edges, externals: [], errors: ["readFile: 함수가 아니어서 import 를 읽지 못했습니다"] };
+  for (const x of targets) {
+    const r = safeRead(readFile, x.path);
+    if ("error" in r) {
+      errors.push(r.error);
+      continue;
+    }
+    for (const spec of parseImports(r.text)) {
+      const to = resolveRelative(x.path, spec);
+      if (to !== null && known.has(to)) {
+        if (to === x.path || seen.has(`${x.path}\n${to}`)) continue;
+        seen.add(`${x.path}\n${to}`);
+        edges.push({ from: x.path, to });
+      } else externals.add(to ?? spec);
+    }
+  }
+  return { nodes, edges, externals: [...externals].sort(), errors };
+}
+
+/**
+ * 변경된 테스트(kind test, JS)의 상대 import 가 가리키는 변경 소스가 그 테스트의 짝이다.
+ * 같은 소스를 여러 테스트가 가리키면 변경 줄 수(add+del)가 가장 큰 하나(동점이면 경로순). 짝이 없다는 것은
+ * "이 PR에서 바뀐 테스트가 없다"는 사실일 뿐 테스트가 없다는 뜻이 아니다.
+ * @param {(ChangeFile & { kind?: ChangeKind })[]} files
+ * @param {(path: string) => string | null} readFile
+ * @param {string[]} [errors] 읽기 실패 사유를 모을 배열(선택)
+ * @returns {Map<string, string>} 소스 경로 → 테스트 경로
+ */
+export function pairTests(files, readFile, errors) {
+  /** @type {Map<string, string>} */
+  const pairs = new Map();
+  if (typeof readFile !== "function") return pairs;
+  const sources = new Set(files.filter(isSource).map((x) => x.path));
+  const tests = files.filter((x) => x.kind === "test" && isJs(x.path)).sort(byPath);
+  /** @type {Map<string, number>} */
+  const weight = new Map();
+  for (const t of tests) {
+    const r = safeRead(readFile, t.path);
+    if ("error" in r) {
+      errors?.push(r.error);
+      continue;
+    }
+    const lines = t.add + t.del;
+    for (const spec of parseImports(r.text)) {
+      const to = resolveRelative(t.path, spec);
+      if (to === null || !sources.has(to)) continue;
+      const cur = weight.get(to);
+      if (cur === undefined || lines > cur) {
+        weight.set(to, lines);
+        pairs.set(to, t.path);
+      }
+    }
+  }
+  return pairs;
+}
+
+/**
+ * 읽는 순서: 간선 from→to 에서 to(의존되는 쪽)가 from 보다 앞에 오게 위상 정렬한다. 준비된 노드 중 경로가 가장 앞선 것을 먼저 낸다.
+ * 순환에 막힌 나머지는 경로순으로 잇고 cycle:true. 그 뒤에 그래프에 없는 modified 파일(설정·문서)을 경로순으로 붙인다. data·test 는 항목이 아니다.
+ * @param {(ChangeFile & { kind?: ChangeKind })[]} files
+ * @param {{ nodes: { path: string }[], edges: { from: string, to: string }[] }} graph
+ * @param {Map<string, string>} testPairs
+ * @returns {ReadingItem[]}
+ */
+export function readingOrder(files, graph, testPairs) {
+  const paths = graph.nodes.map((n) => n.path).sort();
+  const inGraph = new Set(paths);
+  /** @type {Map<string, Set<string>>} */
+  const waiting = new Map(paths.map((p) => [p, new Set()]));
+  /** @type {Map<string, string[]>} */
+  const dependents = new Map(paths.map((p) => [p, []]));
+  for (const e of graph.edges) {
+    if (!inGraph.has(e.from) || !inGraph.has(e.to)) continue;
+    waiting.get(e.from)?.add(e.to);
+    dependents.get(e.to)?.push(e.from);
+  }
+  /** @type {ReadingItem[]} */
+  const out = [];
+  /** @param {string} path @param {boolean} [cycle] @returns {ReadingItem} */
+  const item = (path, cycle) => {
+    const test = testPairs.get(path) ?? null;
+    /** @type {ReadingItem} */
+    const it = { path, test, untested: inGraph.has(path) && test === null };
+    if (cycle) it.cycle = true;
+    return it;
+  };
+  const done = new Set();
+  const ready = paths.filter((p) => waiting.get(p)?.size === 0);
+  while (ready.length > 0) {
+    ready.sort();
+    const p = /** @type {string} */ (ready.shift());
+    done.add(p);
+    out.push(item(p));
+    for (const d of dependents.get(p) ?? []) {
+      const w = waiting.get(d);
+      w?.delete(p);
+      if (w?.size === 0 && !done.has(d) && !ready.includes(d)) ready.push(d);
+    }
+  }
+  for (const p of paths) if (!done.has(p)) out.push(item(p, true));
+  const rest = files.filter((x) => x.kind === "modified" && !inGraph.has(x.path)).sort(byPath);
+  for (const x of rest) out.push(item(x.path));
+  return out;
+}
+
+/** @param {unknown} v @returns {v is Record<string, unknown>} */
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * numstat·name-status 텍스트와 readFile 로 ChangeModel 을 만든다. 입력이 깨져도 예외를 던지지 않고 errors 에 남긴다.
+ * name-status 에 없는 numstat 경로는 M, numstat 에 없는 name-status 경로는 줄 수 0 으로 넣는다.
+ * @param {{ base?: string, head?: string, numstat?: string, nameStatus?: string, readFile?: (path: string) => string | null, flow?: { flow?: FlowStep[], states?: FlowState[], unverified?: string[] } | null }} input
+ * @returns {ChangeModel}
+ */
+export function buildChangeModel(input) {
+  /** @type {string[]} */
+  const errors = [];
+  /** @type {Record<string, unknown>} */
+  const inp = isRecord(input) ? input : {};
+  if (!isRecord(input)) errors.push("input: 객체가 아닙니다");
+  const base = typeof inp.base === "string" ? inp.base : "main";
+  const head = typeof inp.head === "string" ? inp.head : "HEAD";
+
+  /** @param {string} name @param {unknown} text @param {(t: string) => unknown[]} parse */
+  const parsed = (name, text, parse) => {
+    if (typeof text !== "string") {
+      if (text !== undefined || isRecord(input)) errors.push(`${name}: 문자열이 아닙니다`);
+      return [];
+    }
+    const rows = parse(text);
+    const lines = text.split(/\r?\n/).filter((l) => l.length > 0).length;
+    if (rows.length < lines) errors.push(`${name}: ${lines - rows.length}줄을 읽지 못했습니다`);
+    return rows;
+  };
+  const nums = /** @type {ReturnType<typeof parseNumstat>} */ (parsed("numstat", inp.numstat, parseNumstat));
+  const names = /** @type {ReturnType<typeof parseNameStatus>} */ (parsed("nameStatus", inp.nameStatus, parseNameStatus));
+
+  const statusOf = new Map(names.map((n) => [n.path, n]));
+  /** @type {Map<string, ChangeFile>} */
+  const merged = new Map();
+  for (const n of nums) {
+    if (merged.has(n.path)) continue;
+    const s = statusOf.get(n.path);
+    /** @type {ChangeFile} */
+    const file = { path: n.path, status: s?.status ?? "M", add: n.add, del: n.del };
+    const oldPath = s?.oldPath ?? n.oldPath;
+    if (oldPath !== undefined) file.oldPath = oldPath;
+    if (n.binary) file.binary = true;
+    merged.set(n.path, file);
+  }
+  for (const s of names) {
+    if (merged.has(s.path)) continue;
+    /** @type {ChangeFile} */
+    const file = { path: s.path, status: s.status, add: 0, del: 0 };
+    if (s.oldPath !== undefined) file.oldPath = s.oldPath;
+    merged.set(s.path, file);
+  }
+
+  const files = classify([...merged.values()]);
+  const { totals, summary } = summarize(files);
+  const groups = groupFiles(files);
+  const readFile = /** @type {(path: string) => string | null} */ (inp.readFile);
+  const graph = buildGraph(files, readFile);
+  errors.push(...graph.errors);
+  /** @type {string[]} */
+  const pairErrors = [];
+  const pairs = pairTests(files, readFile, pairErrors);
+  errors.push(...pairErrors);
+  const reading = readingOrder(files, graph, pairs);
+
+  const fl = isRecord(inp.flow) ? inp.flow : null;
+  const flow = fl && Array.isArray(fl.flow) && fl.flow.length > 0 ? /** @type {FlowStep[]} */ (fl.flow) : null;
+  const states = fl && Array.isArray(fl.states) && fl.states.length > 0 ? /** @type {FlowState[]} */ (fl.states) : null;
+  const unverified = fl && Array.isArray(fl.unverified) ? fl.unverified.filter((/** @type {unknown} */ s) => typeof s === "string") : [];
+
+  return {
+    base,
+    head,
+    totals,
+    summary,
+    files,
+    groups,
+    modules: { nodes: graph.nodes, edges: graph.edges, externals: graph.externals },
+    reading,
+    flow,
+    states,
+    unverified,
+    errors,
+  };
 }
