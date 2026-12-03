@@ -28,7 +28,7 @@ herdr 소프트웨어 팩토리용 화면입니다. 왼쪽에 spaces·agents·�
 | `mods/factory-spaces`, `mods/factory-agents` | 기본 `spaces`·`agents`는 매 시작마다 덮어써지므로 복제해 도장·콜링카드 룩을 입힌 것 |
 | `mods/factory-files` | 팩토리 문서 탐색기 (md/html 클릭 → 뷰어, html은 브라우저) |
 | `mods/factory-viewer` | md 뷰어. 헤더 버튼으로 `changes`·`review` 탭 전환 |
-| `mods/factory-review` | 팩토리 리뷰 증거(`logs/evidence`, `03-tasks.md`, 오늘 런 로그)를 읽어 판정·지적을 보여주는 읽기 전용 패널 |
+| `mods/factory-review` | 오늘 런 로그의 작업(slug)이 바꾼 파일을 앱 안에서 git 으로 읽어, 요약 한 문장·동작 흐름 도표·읽는 순서를 한 화면에 보여주는 읽기 전용 패널 (아래 "리뷰 패널") |
 | `mods/factory-status` | 상태바의 팩토리 진행 표시 |
 | `keys/factory.keys.json` | 단축키 제안 (아래 "단축키") |
 
@@ -59,10 +59,23 @@ npm run apply:factory -- --yes   # 확인 없이 적용
 | `ctrl-shift-g` | 변경 탭 |
 | `ctrl-shift-r` | 리뷰 탭 |
 
+### 리뷰 패널
+
+탭 없이 한 화면입니다. 위에서부터 요약 한 문장, 흐름 도표(단계 카드와 ↓, 반복 구간 끝의 "↺ 자동 반복"), "읽는 순서"가 나옵니다. 변경 목록(파일별 줄 수)은 이 패널에 없고 PR 본문과 `05-evidence.html`에 있습니다.
+
+| props | 뜻 |
+|---|---|
+| `factory` | 필수. 팩토리 저장소 경로 |
+| `unit` | 대상 unit 이름. 기본 `herdr-custom-ui` |
+| `repo` | 작업 폴더를 직접 지정합니다. worktree 가 없을 때 씁니다 |
+| `base` | diff 기준 브랜치. 기본 `main` (`04-flow.json`의 `base`가 있으면 그 값이 먼저) |
+| `calm` | `true`면 강조 색을 쓰지 않습니다 |
+
+- 커밋된 변경만 보입니다(`base...HEAD`). 커밋하지 않은 수정은 보이지 않습니다.
+- 흐름 도표는 팩토리 `doc/specs/<slug>/04-flow.json`이 있을 때만 채워집니다. 없으면 "작성되지 않았습니다" 안내가 나옵니다.
+- 같은 계산을 명령줄로도 실행합니다: `node scripts/pr-changes.mjs --repo <경로> [--base <ref>] [--flow <04-flow.json>]`. 변경 모델 JSON 한 개를 표준 출력에 냅니다. 종료 코드는 0 성공, 2 사용 오류(`--repo` 누락 등), 4 git 실패(없는 폴더 등)입니다. 이 저장소의 worktree 에서 실행해 JSON 이 나오고 종료 코드 0·2·4 가 위와 같은 것을 확인했습니다.
+- 앱 화면은 아직 눈으로 확인하지 못했습니다(라이트 테마·좁은 폭·새 커밋 자동 반영 포함).
+
 ### 알려진 한계
 
 - git 저장소가 아닌 폴더와 원격 space는 지원하지 않습니다.
-- 리뷰 패널의 데이터 원천은 팩토리 로컬 증거뿐입니다(GitHub PR 원천은 구조만 있고 미구현).
-- 사람 대기(lit) 표시는 팩토리가 대기 이벤트를 남길 때만 나타납니다.
-- 지적 건수는 구조화된 `findings`만 셉니다. 이전 note는 원문 한 건으로 표시되고 건수·판정에는 들어가지 않습니다.
-- 마지막 리뷰 판정이 fix-then-merge면 완료된 task도 BLOCKED로 표시됩니다.
