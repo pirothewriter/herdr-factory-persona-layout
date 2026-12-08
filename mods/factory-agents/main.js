@@ -142,7 +142,7 @@ export default class Agents extends View {
     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     // 카드 얼굴: 초상(기본) 또는 상태별 이모지. 머리의 토글로 바꾸고 재시작 뒤에도 유지한다.
-    try { this.faces = localStorage.getItem("faces") === "emoji" ? "emoji" : "portrait"; } catch { this.faces = "portrait"; }
+    try { this.faces = localStorage.getItem("faces") === "portrait" ? "portrait" : "emoji"; } catch { this.faces = "emoji"; }
     this.migratingPins = new Set();
     cx.timer.every(30000, (cx) => cx.notify());
   }

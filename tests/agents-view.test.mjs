@@ -118,7 +118,7 @@ describe("portraitState", () => {
 describe("faceEmoji", () => {
   // 이모지 모드에서는 초상 대신 상태별 얼굴을 그립니다. 상태마다 다른 얼굴이어야 카드만 보고 상태를 읽습니다.
   it.each([
-    ["working", "😤"],
+    ["working", "🤔"],
     ["blocked", "😱"],
     ["idle", "😴"],
     ["done", "😊"],
@@ -128,7 +128,7 @@ describe("faceEmoji", () => {
 
   // 초상과 같은 규칙(portraitState): 알 수 없는 값·대소문자 다른 값은 working 얼굴입니다.
   it.each(["error", "", null, undefined, "WORKING", "BLOCKED", "Idle", "DONE", "constructor", "toString", "__proto__"])("알 수 없는 값은 working 얼굴: %s", (status) => {
-    expect(faceEmoji(status)).toBe("😤");
+    expect(faceEmoji(status)).toBe("🤔");
   });
 
   it("네 얼굴은 모두 다르다", () => {
