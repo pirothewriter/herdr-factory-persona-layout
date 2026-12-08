@@ -5,7 +5,8 @@ import { h_flex, v_flex } from "gpui-base";
 import { checking, exec, props, readTextFile, run, theme, watchFolder } from "herdr";
 import { loadChanges } from "./changes-load.js";
 import { errorsNote, flowSteps, headline, readingRows, statusLine } from "./changes-view.js";
-import { isSafeSlug, parseRuns, pickSlug } from "./tasks.js";
+import { taskRows, taskSummary } from "./panel.js";
+import { isSafeSlug, parseRuns, parseTasksMd, pickSlug } from "./tasks.js";
 import { isRelevantEvent, localDate, watchDirs } from "./watch.js";
 
 const FONT = "PP Fraktion Mono";
@@ -78,6 +79,10 @@ export default class FactoryReview extends View {
     this.debouncing = false;
     /** @type {string} unit·repo·base prop 을 합친 키. 바뀌면 다시 읽는다 */
     this.readKey = "";
+    /** @type {ReturnType<typeof parseTasksMd> | null} slug의 03-tasks.md 해석 결과. 파일이 없거나 slug가 없으면 null */
+    this.tasks = null;
+    /** 작업 절을 펼쳤는지. slug·factory가 바뀌어도 유지한다 */
+    this.tasksOpen = true;
   }
 
   /**
@@ -102,6 +107,7 @@ export default class FactoryReview extends View {
     this.slugs = [];
     this.manual = false;
     this.model = null;
+    this.tasks = null;
     this.phase = "loading";
     this.detail = "";
     this.runsFailed = false;
@@ -151,8 +157,18 @@ export default class FactoryReview extends View {
         target = slug;
         if (slug === null) {
           this.model = null;
+          this.tasks = null;
           this.phase = "empty";
           return;
+        }
+        // 작업 절: 이 slug의 03-tasks.md. 늦게 온 응답·다른 slug의 응답은 버린다.
+        try {
+          const text = await readTextFile(`${factory}/doc/specs/${slug}/03-tasks.md`);
+          if (seq !== this.seq || slug !== this.slug) return;
+          this.tasks = parseTasksMd(text);
+        } catch {
+          if (seq !== this.seq || slug !== this.slug) return;
+          this.tasks = null;
         }
         const given = props();
         const unit = optString(given?.unit);
@@ -196,13 +212,14 @@ export default class FactoryReview extends View {
   }
 
   /**
-   * 다른 slug로 바꾼다. 이전 slug의 모델은 버린다.
+   * 다른 slug로 바꾼다. 이전 slug의 모델과 작업 목록은 버린다.
    *
    * @param {string | null} slug
    */
   switchTo(slug) {
     this.slug = slug;
     this.model = null;
+    this.tasks = null;
     this.phase = "loading";
   }
 
@@ -350,6 +367,35 @@ export default class FactoryReview extends View {
     ];
   }
 
+  /**
+   * slug 줄 아래의 접을 수 있는 작업 절: 헤더 한 줄(요약) + 펼쳤을 때 task 한 줄씩(자체 스크롤).
+   *
+   * @param {ReturnType<typeof palette>} c
+   * @param {`#${string}`} accent calm이면 c.fg
+   */
+  tasksSection(c, accent) {
+    if (this.slug === null) return [];
+    const head = h_flex().id("factory-review-tasks-toggle").flex_none().items_center().gap(8).px(12).py(5).cursor_pointer()
+      .bg(c.card).border_b_1().border_color(c.border).text_size(12)
+      .hover((s) => s.bg(c.raised))
+      .on_click((_e, cx) => { this.tasksOpen = !this.tasksOpen; cx.notify(); })
+      .child(div().flex_1().min_w(0).truncate().text_color(c.muted)
+        .child(this.tasks === null ? "작업 · 03-tasks.md 없음" : `작업 · ${taskSummary(this.tasks)}`))
+      .when(this.tasks !== null, (el) => el.child(div().flex_none().text_color(c.dim).child(this.tasksOpen ? "▾" : "▸")));
+    const rows = this.tasksOpen && this.tasks !== null && this.tasks.length > 0 ? taskRows(this.tasks) : [];
+    if (rows.length === 0) return [head];
+    const tone = (/** @type {string} */ status) =>
+      status === "blocked" ? c.warn : status === "completed" ? c.dim : status === "in_progress" ? accent : c.muted;
+    const list = v_flex().id("factory-review-tasks").flex_none().max_h(160).overflow_y_scrollbar().py(4)
+      .bg(c.card).border_b_1().border_color(c.border)
+      .children(rows.map((r) => h_flex().id(`task-${r.id}`).flex_none().items_center().gap(8).px(12).py(2).text_size(12)
+        .text_color(tone(r.status))
+        .child(div().flex_none().w(32).child(r.id))
+        .child(div().flex_1().min_w(0).truncate().child(r.title))
+        .child(div().flex_none().child(r.failures > 0 ? `${r.label} · 실패 ${r.failures}` : r.label))));
+    return [head, list];
+  }
+
   /** @param {import("gpui-kit").Context} cx */
   render(cx) {
     const given = props();
@@ -404,6 +450,7 @@ export default class FactoryReview extends View {
       .child(header)
       .child(slugRow)
       .children(list ? [list] : [])
+      .children(this.tasksSection(c, accent))
       .when(this.watchFailed, (el) => el.child(
         div().flex_none().mx(12).mt(8).px(10).py(6).border_1().border_dashed().border_color(c.warn).text_color(c.warn).text_size(12.5)
           .child("자동 갱신을 할 수 없습니다 — 파일 감시가 실패했습니다. 마지막으로 읽은 내용을 보여 줍니다."),
