@@ -109,7 +109,7 @@ describe("portraitState", () => {
   });
 
   // 앱이 새 상태를 보내거나 값이 비어도 초상이 사라지지 않게 기본 표정(working)을 써야 합니다.
-  it.each(["error", "", null, undefined, "WORKING", "constructor", "toString", "__proto__"])("알 수 없는 값은 working: %s", (status) => {
+  it.each(["error", "", null, undefined, "WORKING", "BLOCKED", "Idle", "DONE", "constructor", "toString", "__proto__"])("알 수 없는 값은 working: %s", (status) => {
     expect(portraitState(status)).toBe("working");
   });
 });
@@ -121,6 +121,14 @@ describe("hashAddress", () => {
     expect(hashAddress("a")).toBe(0xe40c292c);
     expect(hashAddress("foobar")).toBe(0xbf9cf968);
     expect(hashAddress("t1")).toBe(hashAddress("t1"));
+  });
+
+  // 문자는 UTF-16 code unit 단위입니다. 이모지(서로게이트 쌍 D83D DE00)는 두 번 섞여야 하고, 코드 포인트(0x1F600) 한 번이나
+  // UTF-8 바이트(F0 9F 98 80)로 섞으면 값이 달라집니다. 기대값은 구현과 별개로 손 계산(Python)한 값입니다.
+  it("이모지는 UTF-16 code unit 두 개로 섞는다", () => {
+    expect(hashAddress("\u{1F600}")).toBe(0xcb31c4b8);
+    expect(hashAddress("\u{1F600}")).not.toBe(0x0650a71f);
+    expect(hashAddress("\u{1F600}")).not.toBe(0x33a29608);
   });
 
   // 결과는 부호 없는 32비트 정수여야 % 연산으로 칸을 고를 때 음수가 나오지 않습니다.
@@ -207,6 +215,14 @@ describe("assignPortraits", () => {
     const got = assignPortraits(atLast, ids);
     expect(got[sorted[0]]).toBe("c");
     expect(got[sorted[1]]).toBe("a");
+  });
+
+  // 정렬은 기본 문자열 비교(UTF-16 code unit)입니다. "C"(0x43) < "a"(0x61) 이지만 localeCompare는 "a"를 앞에 둡니다.
+  // 둘 다 hashAddress % 2 = 0(0xc60bf9f2, 0xe40c292c)이라 먼저 오는 쪽이 0번 칸을 차지합니다.
+  it("정렬은 localeCompare가 아닌 기본 비교: 대문자가 소문자보다 먼저", () => {
+    expect(hashAddress("C")).toBe(0xc60bf9f2);
+    expect(hashAddress("a")).toBe(0xe40c292c);
+    expect(assignPortraits(["a", "C"], ["p", "q"])).toEqual({ C: "p", a: "q" });
   });
 
   // 카드 목록의 정렬이 바뀌어도 같은 사람이 같은 얼굴이어야 합니다.
