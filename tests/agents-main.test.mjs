@@ -1,0 +1,166 @@
+// factory-agents main.js에서 펼친 카드를 바꿔도 그대로 남아야 하는 구조를 소스 텍스트로 고정합니다.
+// 렌더는 앱 안에서만 그려지므로 자동 oracle이 없습니다. 여기서는 rail(접힌 사이드바) 분기와 하위 에이전트 행,
+// 클릭·호버·pin·접기의 id와 명령, 기존 에셋 키가 바뀌지 않았는지만 봅니다.
+import fs from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+
+const repo = path.resolve(import.meta.dirname, "..");
+const source = fs.readFileSync(path.join(repo, "mods", "factory-agents", "main.js"), "utf8").replace(/\r\n/g, "\n");
+
+/**
+ * `start` 로 시작하는 줄부터 그 줄의 들여쓰기와 같은 `end` 줄까지 잘라 낸다.
+ *
+ * @param {string} start
+ * @param {string} end
+ */
+function block(start, end) {
+  const from = source.indexOf(start);
+  expect(from, `시작 줄 없음: ${start}`).toBeGreaterThanOrEqual(0);
+  const to = source.indexOf(end, from + start.length);
+  expect(to, `끝 줄 없음: ${end}`).toBeGreaterThan(from);
+  return source.slice(from, to + end.length);
+}
+
+describe("rail(collapsed) 분기", () => {
+  it("펼친 카드와 별개로 번호·상태 점만 그리는 행이 그대로다", () => {
+    expect(block("      if (collapsed) {\n", "\n      }\n")).toBe(`      if (collapsed) {
+        return h_flex()
+          .id(\`ag-\${a.address}\`)
+          .h(26)
+          .mx(6)
+          .px(2)
+          .rounded(6)
+          .flex_none()
+          .items_center()
+          .gap(4)
+          .when(a.focused, (el) => el.bg(t.selected))
+          .hover((s) => s.bg(t.hover))
+          .on_click(() => run("pane.focus", { pane: a.pane }))
+          .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
+          .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, a, true)));
+      }
+`);
+  });
+
+  it("rail에서는 하위 트리를 펼치지 않는다", () => {
+    expect(source).toContain("const subs = collapsed ? [] : this.tree(all, a.address);");
+    expect(source).toContain("const nested = new Set(collapsed ? [] : list.flatMap((a) => this.tree(all, a.address).map((s) => s.t.address)));");
+    expect(source).toContain("? list.flatMap(withKids)");
+  });
+});
+
+describe("하위 에이전트 행(subRow)", () => {
+  it("트리 선과 프로그램 아이콘을 그리는 subRow가 그대로다", () => {
+    expect(block("  subRow(t, s, shown, compact) {\n", "\n  }\n")).toBe(`  subRow(t, s, shown, compact) {
+    const k = s.t;
+    const st = kidStatus(k, this.listed);
+    const pic = icon(k.program, 14, t.foreground);
+    const on = k.address === shown;
+    return h_flex()
+      .id(\`sub-\${k.address}\`)
+      .pl(39)
+      .pr(8)
+      .rounded(8)
+      .h(26)
+      .flex_none()
+      .gap(0)
+      .items_center()
+      .text_size(12.5)
+      .when(on, (el) => el.bg(t.raised))
+      .hover((s) => s.bg(t.hover))
+      .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
+      .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+        .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
+        .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
+      .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
+      .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(this.status(t, { status: st }, compact));
+  }
+`);
+  });
+
+  it("icon() 함수가 남아 있다", () => {
+    expect(source).toContain("function icon(p, size, color) {");
+  });
+});
+
+describe("도장·시간", () => {
+  it("stamp()는 stampFor·pulseFor로 문구와 점멸을 정하고 calm이면 기울기 에셋을 뺀다", () => {
+    const stamp = block("  stamp(a, calm) {\n", "\n  }\n");
+    expect(stamp).toContain("const { label, tone } = stampFor(a.status);");
+    expect(stamp).toContain("const pulse = pulseFor(tone, calm);");
+    expect(stamp).toContain(".when(!calm, (el) => el.child(svg(tone === \"alert\" ? ASSETS.tip : ASSETS.slash)");
+  });
+
+  it("펼친 카드는 도장과 경과 시간을 그린다", () => {
+    expect(source).toContain(".child(this.stamp(a, calm))");
+    expect(source).toContain("duration(now - when)");
+    expect(source).toContain("const calm = isCalm(props());");
+  });
+});
+
+describe("클릭·호버·pin·접기", () => {
+  it.each([
+    ".id(`ag-${a.address}`)",
+    ".id(`pin-${a.address}`)",
+    ".id(`fold-${a.address}`)",
+    ".id(`agent-fold-${a.address}`)",
+    ".id(`sub-${k.address}`)",
+  ])("id %s 가 유지된다", (id) => {
+    expect(source).toContain(id);
+  });
+
+  it("카드 클릭은 pane 포커스, pin 클릭은 terminal.pin", () => {
+    expect(source).toContain('.on_click(() => run("pane.focus", { pane: a.pane }))');
+    expect(source).toContain('run("terminal.pin", { terminal: a.address, pinned: !isPinned });');
+  });
+
+  it("호버한 카드에만 pin을 보이고, 아니면 경과 시간을 보인다", () => {
+    expect(source).toContain("if (on) this.hovered = a.address;");
+    expect(source).toContain(".when(this.hovered === a.address, el => el.child(pin))");
+    expect(source).toContain(".when(this.hovered !== a.address && Boolean(when), el =>");
+  });
+
+  it("접기 클릭은 전파를 멈추고 this.folded를 뒤집는다", () => {
+    expect(source).toContain("this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);");
+  });
+});
+
+describe("파티 카드 초상·사선 띠·초상 접기", () => {
+  it("초상은 배정된 캐릭터의 portraitState(a.status) 표정을 그린다", () => {
+    expect(source).toContain("const face = PORTRAITS[cast?.[a.address]] ?? PORTRAITS[PORTRAIT_IDS[0]];");
+    expect(source).toContain(".child(image(face[portraitState(a.status)]).w(50).h(50).flex_none()))");
+  });
+
+  it("사선 띠는 blocked이고 calm이 아닐 때만", () => {
+    expect(source).toContain('.when(a.status === "blocked" && !calm, (el) => el.child(svg(ASSETS.slash)');
+  });
+
+  it("agent-fold 클릭 핸들러 안에서 전파를 멈추고 접기를 뒤집는다", () => {
+    const fold = block(".child(div().id(`agent-fold-${a.address}`)", "\n          }))");
+    expect(fold).toContain("el.on_click((_e, cx) => {");
+    const stop = fold.indexOf("cx.stop_propagation();");
+    const toggle = fold.indexOf("this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);");
+    expect(stop).toBeGreaterThanOrEqual(0);
+    expect(toggle).toBeGreaterThan(stop);
+  });
+});
+
+describe("기존 에셋 키", () => {
+  it.each([
+    'stripe: "mods/factory-agents/stripe.svg"',
+    'tip: "mods/factory-agents/stamp-tip.svg"',
+    'slash: "mods/factory-agents/stamp-slash.svg"',
+    'clock: "mods/factory-agents/clock.svg"',
+    'layers: "mods/factory-agents/layers.svg"',
+    'check: "mods/factory-agents/check.svg"',
+    'spinner: "mods/factory-agents/spinner.svg"',
+    'chevronDown: "mods/factory-agents/chevron-down.svg"',
+    'chevronRight: "mods/factory-agents/chevron-right.svg"',
+    'pin: "mods/factory-agents/pin.svg"',
+    'pinOff: "mods/factory-agents/pin-off.svg"',
+  ])("%s", (entry) => {
+    expect(source).toContain(entry);
+  });
+});
