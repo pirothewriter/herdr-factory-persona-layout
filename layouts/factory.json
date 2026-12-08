@@ -188,6 +188,7 @@
             {
               "id": "panel",
               "type": "column",
+              "resizable": false,
               "radius": 0,
               "border": {
                 "width": 3,
@@ -199,6 +200,19 @@
               "min": 300,
               "max": 900,
               "children": [
+                {
+                  "id": "panel-tabs",
+                  "type": "block",
+                  "size": {
+                    "px": 36
+                  },
+                  "content": {
+                    "mod": "factory-panel-tabs",
+                    "props": {
+                      "calm": false
+                    }
+                  }
+                },
                 {
                   "id": "panel-body",
                   "type": "stack",

@@ -31,7 +31,7 @@ const DEFAULT_MODS = [
   "workspace-chrome", "workspace-status", "worktree",
 ];
 // 이 저장소가 제공하는 mod
-const OWN_MODS = ["factory-files", "factory-viewer", "factory-status", "factory-spaces", "factory-agents", "factory-review"];
+const OWN_MODS = ["factory-files", "factory-viewer", "factory-status", "factory-spaces", "factory-agents", "factory-review", "factory-panel-tabs"];
 // 아직 main.js가 없어도 되는 mod. Task 2.4·2.5가 끝나면 여기서 지웁니다.
 const PENDING_MODS = /** @type {string[]} */ ([]);
 
@@ -97,6 +97,7 @@ describe("노드 구성", () => {
       "work-body": "row",
       main: "block",
       panel: "column",
+      "panel-tabs": "block",
       "panel-body": "stack",
       viewer: "block",
       changes: "block",
@@ -111,7 +112,7 @@ describe("노드 구성", () => {
     expect(childIds("root")).toEqual(["sidebar", "work"]);
     expect(childIds("work")).toEqual(["tabs", "work-body", "status"]);
     expect(childIds("work-body")).toEqual(["main", "panel"]);
-    expect(childIds("panel")).toEqual(["panel-body"]);
+    expect(childIds("panel")).toEqual(["panel-tabs", "panel-body"]);
     expect(childIds("status")).toEqual(["status-base", "status-factory"]);
   });
   // main.json에서 hidden이던 노드는 panel뿐이었으므로, 이 layout에는 숨긴 노드가 없어야 합니다.
@@ -164,9 +165,32 @@ describe("panel 표시", () => {
     expect(Object.keys(byId("panel"))).not.toContain("hidden");
   });
   // 뷰어가 읽을 만한 폭이어야 합니다.
-  it("panel은 420px (min 300, max 900)이고 panel-body를 담음", () => {
+  it("panel은 420px (min 300, max 900)이고 공통 탭 바와 panel-body를 담음", () => {
     expect(byId("panel")).toMatchObject({ size: { px: 420 }, min: 300, max: 900 });
-    expect(childIds("panel")).toEqual(["panel-body"]);
+    expect(childIds("panel")).toEqual(["panel-tabs", "panel-body"]);
+  });
+});
+
+describe("공통 탭 바 block", () => {
+  // changes는 Herdr 기본 mod라 헤더에 탭을 넣을 수 없습니다. 어느 패널을 보든 보이도록 panel-body 바로 위 형제로 둡니다.
+  // 높이가 weight면 panel-body와 공간을 나눠 가져 패널 절반이 탭 바가 됩니다.
+  it("panel-body 바로 앞 형제가 factory-panel-tabs block이고 높이가 px로 고정", () => {
+    const siblings = byId("panel").children ?? [];
+    const at = siblings.findIndex((c) => c.id === "panel-body");
+    expect(at).toBeGreaterThan(0);
+    const bar = siblings[at - 1];
+    expect(bar.id).toBe("panel-tabs");
+    expect(bar.type).toBe("block");
+    expect(bar.content).toEqual({ mod: "factory-panel-tabs", props: { calm: false } });
+    expect(Object.keys(bar.size ?? {})).toEqual(["px"]);
+    expect(bar.size?.px).toBeGreaterThanOrEqual(30);
+    expect(bar.size?.px).toBeLessThanOrEqual(42);
+    expect(nodes.filter((n) => n.content?.mod === "factory-panel-tabs").map((n) => n.id)).toEqual(["panel-tabs"]);
+  });
+  // resizable은 기본이 true라 끄지 않으면 탭 바와 panel-body 경계를 끌어 고정 높이가 깨집니다.
+  // panel 바깥 폭 조절은 부모 work-body row의 일이라 영향이 없습니다.
+  it("panel column은 resizable: false", () => {
+    expect(byId("panel").resizable).toBe(false);
   });
 });
 

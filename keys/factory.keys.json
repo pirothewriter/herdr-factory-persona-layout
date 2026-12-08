@@ -1,8 +1,8 @@
 {
   "layout:factory": {
     "ctrl-shift-j": "layout.toggle:panel",
-    "ctrl-shift-d": "factory-viewer:panel-viewer",
-    "ctrl-shift-g": "factory-viewer:panel-changes",
-    "ctrl-shift-r": "factory-viewer:panel-review"
+    "ctrl-shift-d": "factory-panel-tabs.panel-viewer",
+    "ctrl-shift-g": "factory-panel-tabs.panel-changes",
+    "ctrl-shift-r": "factory-panel-tabs.panel-review"
   }
 }

@@ -5,6 +5,9 @@ import { normalizePath } from "./tree.js";
 /** factory-viewer/doc.js의 상수와 같아야 한다(mod끼리는 import할 수 없다). */
 export const SELECTED_KEY = "factory-files.selected";
 
+/** 오른쪽 패널의 활성 탭을 기록하는 shared 키. factory-panel-tabs/tabs.js·factory-viewer/doc.js와 같아야 한다. */
+export const PANEL_KEY = "factory-panel.active";
+
 /**
  * @param {unknown} value
  * @returns {value is Record<string, unknown>}

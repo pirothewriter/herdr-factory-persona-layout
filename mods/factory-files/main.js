@@ -21,7 +21,7 @@ import {
   titleLetters,
   visibleRows,
 } from "./browse.js";
-import { SELECTED_KEY, isSelectedRow, mergeSelected, selectedKey } from "./selection.js";
+import { PANEL_KEY, SELECTED_KEY, isSelectedRow, mergeSelected, selectedKey } from "./selection.js";
 import { buildTree, kindOf, splitNul } from "./tree.js";
 
 const TIMEOUT = 10000;
@@ -181,6 +181,7 @@ export default class FactoryFiles extends View {
     if (!space) return;
     const live = spaces().map((s) => s.id);
     setShared(SELECTED_KEY, mergeSelected(shared(SELECTED_KEY), space, path, Date.now(), live));
+    setShared(PANEL_KEY, "viewer");
     run("layout.select", { stack: "panel-body", child: "viewer" });
     run("layout.show", { id: "panel" });
   }
