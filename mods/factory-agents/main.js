@@ -3,16 +3,18 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
-import { appLabel, hexColor, isCalm, pulseFor, stampFor, titleLetters } from "./view.js";
+import { PORTRAIT_IDS, appLabel, assignPortraits, hexColor, isCalm, portraitState, pulseFor, stampFor, subSummary, titleLetters } from "./view.js";
 
 const FONT = "PP Fraktion Mono";
 // 콜링카드 팔레트(대비 4.5 이상). 색 메서드에는 #색만 넘긴다.
-const PAL = /** @type {const} */ ({ coral: "#c8645c", coralText: "#e08a82", face: "#a14139", soft: "#432725", paper: "#f2eee4", ink: "#15171b", sage: "#6dbb92", gray: "#9aa1aa" });
+const PAL = /** @type {const} */ ({ coral: "#c8645c", coralText: "#e08a82", face: "#a14139", soft: "#432725", paper: "#f2eee4", ink: "#15171b", sage: "#6dbb92", gray: "#9aa1aa", amber: "#f2c14e" });
 // 장식 에셋은 svg() 틴트로 그려 색은 PAL에서 온다. 에셋이 없어도 면·글자로 동작한다.
 const ASSETS = {
   stripe: "mods/factory-agents/stripe.svg",
   tip: "mods/factory-agents/stamp-tip.svg",
   slash: "mods/factory-agents/stamp-slash.svg",
+  // 파티 카드 바탕(사선 사다리꼴). 일반은 잉크, 포커스는 종이색으로 틴트한다.
+  plate: "mods/factory-agents/card-plate.svg",
 };
 
 // theme()의 값을 모두 #색으로 좁힌다(아니면 회색).
@@ -36,6 +38,20 @@ const ICONS = {
   chevronRight: "mods/factory-agents/chevron-right.svg",
   pin: "mods/factory-agents/pin.svg",
   pinOff: "mods/factory-agents/pin-off.svg",
+};
+
+// 파티 카드 초상: 캐릭터(view.js PORTRAIT_IDS) × 표정(portraitState). 경로는 하나씩 리터럴로 쓴다(tests/assets.test.mjs).
+const PORTRAITS = {
+  m01: { working: "mods/factory-agents/portraits/m01/working.png", blocked: "mods/factory-agents/portraits/m01/blocked.png", idle: "mods/factory-agents/portraits/m01/idle.png", done: "mods/factory-agents/portraits/m01/done.png" },
+  m02: { working: "mods/factory-agents/portraits/m02/working.png", blocked: "mods/factory-agents/portraits/m02/blocked.png", idle: "mods/factory-agents/portraits/m02/idle.png", done: "mods/factory-agents/portraits/m02/done.png" },
+  m03: { working: "mods/factory-agents/portraits/m03/working.png", blocked: "mods/factory-agents/portraits/m03/blocked.png", idle: "mods/factory-agents/portraits/m03/idle.png", done: "mods/factory-agents/portraits/m03/done.png" },
+  m04: { working: "mods/factory-agents/portraits/m04/working.png", blocked: "mods/factory-agents/portraits/m04/blocked.png", idle: "mods/factory-agents/portraits/m04/idle.png", done: "mods/factory-agents/portraits/m04/done.png" },
+  m05: { working: "mods/factory-agents/portraits/m05/working.png", blocked: "mods/factory-agents/portraits/m05/blocked.png", idle: "mods/factory-agents/portraits/m05/idle.png", done: "mods/factory-agents/portraits/m05/done.png" },
+  f01: { working: "mods/factory-agents/portraits/f01/working.png", blocked: "mods/factory-agents/portraits/f01/blocked.png", idle: "mods/factory-agents/portraits/f01/idle.png", done: "mods/factory-agents/portraits/f01/done.png" },
+  f02: { working: "mods/factory-agents/portraits/f02/working.png", blocked: "mods/factory-agents/portraits/f02/blocked.png", idle: "mods/factory-agents/portraits/f02/idle.png", done: "mods/factory-agents/portraits/f02/done.png" },
+  f03: { working: "mods/factory-agents/portraits/f03/working.png", blocked: "mods/factory-agents/portraits/f03/blocked.png", idle: "mods/factory-agents/portraits/f03/idle.png", done: "mods/factory-agents/portraits/f03/done.png" },
+  f04: { working: "mods/factory-agents/portraits/f04/working.png", blocked: "mods/factory-agents/portraits/f04/blocked.png", idle: "mods/factory-agents/portraits/f04/idle.png", done: "mods/factory-agents/portraits/f04/done.png" },
+  f05: { working: "mods/factory-agents/portraits/f05/working.png", blocked: "mods/factory-agents/portraits/f05/blocked.png", idle: "mods/factory-agents/portraits/f05/idle.png", done: "mods/factory-agents/portraits/f05/done.png" },
 };
 
 function find(node, id) {
@@ -357,7 +373,6 @@ export default class Agents extends View {
     }
 
     const row = (a, i, subs = []) => {
-      const pic = icon(a.program, 16, t.foreground);
       const more = detail.get(a.address);
       // An agent on another machine (`vps/t7`) says which.
       const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
@@ -402,42 +417,50 @@ export default class Agents extends View {
       const full = byPriority || isPinned;
       const name = full ? a.space_name || label(a) : more ?? (/^\d+$/.test(label(a)) ? a.program?.name || label(a) : label(a));
       const app = appLabel(a.app);
+      // 초상: 지금 보이는 카드끼리 겹치지 않게 고른 캐릭터의 상태별 표정. 캐릭터 이름은 화면에 쓰지 않는다.
+      const face = PORTRAITS[cast?.[a.address]] ?? PORTRAITS[PORTRAIT_IDS[0]];
+      const sub = subSummary(subs.map((s) => kidStatus(s.t, this.listed)));
+      // 흰 바탕(포커스)에서는 글자를 잉크로 쓴다.
+      const ink = a.focused ? PAL.ink : null;
       return h_flex()
         .id(`ag-${a.address}`)
+        .relative()
         .pr(8)
-        .h(54)
-        .my(2)
+        .h(60)
+        .my(3)
         .flex_none()
         .items_center()
-        .gap(8)
-        .bg(a.focused ? PAL.soft : t.background)
-        .border_1()
-        .border_color(a.focused ? PAL.coral : t.border)
+        .gap(6)
         .cursor_pointer()
-        .hover((s) => s.bg(a.focused ? PAL.soft : t.hover))
-        .child(calm ? div().w(3).h_full().flex_none().bg(PAL.coral) : svg(ASSETS.stripe).flex_none().w(6).h(52).text_color(PAL.coral))
+        .child(svg(ASSETS.plate).absolute().inset_0().size_full().text_color(a.focused ? PAL.paper : PAL.ink))
+        // 사람을 기다리는 카드만 바탕 오른쪽에 사선 띠. calm이면 장식을 뺀다.
+        .when(a.status === "blocked" && !calm, (el) => el.child(svg(ASSETS.slash).absolute().top(6).right(84).w(14).h(48).text_color(PAL.face)))
         .on_hover((on, cx) => {
           if (on) this.hovered = a.address;
           else if (this.hovered === a.address) this.hovered = null;
           cx.notify();
         })
         .on_click(() => run("pane.focus", { pane: a.pane }))
-        .when(Boolean(pic), el => el.child(div().id(`agent-fold-${a.address}`)
+        // 하위 에이전트가 있으면 초상 클릭이 하위 접기/펴기.
+        .child(div().id(`agent-fold-${a.address}`).flex_none().ml(3)
           .when(subs.length > 0, el => el.on_click((_e, cx) => {
             cx.stop_propagation();
             this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
             cx.notify();
-          })).child(pic)))
+          }))
+          .child(image(face[portraitState(a.status)]).w(50).h(50).flex_none()))
         .child(v_flex().flex_1().min_w(0).justify_center()
-          .when(Boolean(app), el => el.child(div().min_w(0).truncate().text_size(10).text_color(a.focused ? PAL.coralText : t.dim).child(app)))
+          .when(Boolean(app), el => el.child(div().min_w(0).truncate().text_size(10).text_color(a.focused ? PAL.face : t.dim).child(app)))
           .child(h_flex().min_w(0).gap(5).items_center()
-            .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().font_family(FONT).font_semibold().text_color(idle ? t.muted : t.foreground).child(name))
-            .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(`\u00b7 ${more}`)))))
-        .when(Boolean(machine), el => el.child(div().text_size(10).text_color(t.dim).child(machine)))
-        .when(subs.length > 0, el => el.child(fold(a, subs)))
-        .when(this.hovered === a.address, el => el.child(pin))
-        .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
-        .child(this.stamp(a, calm));
+            .child(div().min_w(0).max_w(full && more ? 120 : 200).truncate().font_family(FONT).font_semibold().text_color(ink ?? (idle ? t.muted : t.foreground)).child(name))
+            .when(full && Boolean(more), el => el.child(div().flex_1().min_w(0).truncate().text_color(a.focused ? withAlpha(PAL.ink, "aa") : t.dim).child(`\u00b7 ${more}`))))
+          .when(Boolean(sub), el => el.child(div().text_size(9).font_bold().font_family(FONT).text_color(a.focused ? PAL.face : PAL.amber).child(sub))))
+        .child(h_flex().flex_none().items_center().gap(6)
+          .when(Boolean(machine), el => el.child(div().text_size(10).text_color(ink ?? t.dim).child(machine)))
+          .when(subs.length > 0, el => el.child(fold(a, subs)))
+          .when(this.hovered === a.address, el => el.child(pin))
+          .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(ink ?? t.dim).child(duration(now - when))))
+          .child(this.stamp(a, calm)));
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
@@ -449,6 +472,9 @@ export default class Agents extends View {
       if (groups.at(-1)?.id === id) groups.at(-1).members.push(a);
       else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a] });
     }
+
+    // 펼친 상태에서 카드로 그려질 에이전트(접힌 그룹 제외)에만 초상을 고른다. rail과 하위 에이전트는 배정하지 않는다.
+    const cast = collapsed ? null : assignPortraits(groups.filter((g) => !this.folded.has(g.id)).flatMap((g) => g.members.map((a) => a.address)));
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
     const header = (g) => {
