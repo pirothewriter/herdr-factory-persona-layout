@@ -10,6 +10,7 @@ import {
   hashAddress,
   hexColor,
   isCalm,
+  keepOrPickPortraits,
   portraitState,
   pulseFor,
   stampFor,
@@ -300,6 +301,141 @@ describe("assignPortraits", () => {
       else expect(distinct).toBe(idCount);
       const noisy = shuffled(next, [...addrs, ...addrs.filter(() => next() < 0.3)]);
       expect(assignPortraits(noisy, ids)).toEqual(got);
+    }
+  });
+});
+
+describe("keepOrPickPortraits", () => {
+  /**
+   * 주어진 값을 차례로 내고, 다 쓰면 마지막 값을 계속 낸다.
+   *
+   * @param {...number} values
+   * @returns {() => number}
+   */
+  function seq(...values) {
+    let i = 0;
+    return () => values[Math.min(i++, values.length - 1)];
+  }
+
+  // 이미 화면에 있던 에이전트는 새 에이전트가 들어와도 캐릭터가 바뀌지 않아야 합니다.
+  it("기존 배정 유지", () => {
+    const got = keepOrPickPortraits({ a: "m03" }, ["a", "b"], IDS, () => 0);
+    expect(got).toEqual({ a: "m03", b: "m01" });
+  });
+
+  // 새 에이전트는 아직 쓰이지 않은 id 목록에서 floor(rand * 길이) 칸을 고릅니다. 방금 준 id도 쓰인 것으로 칩니다.
+  it("미사용 id 중 rand 인덱스", () => {
+    const got = keepOrPickPortraits({ x: "q" }, ["x", "y", "z"], ["p", "q", "r", "s"], seq(0.5, 0.99));
+    expect(got).toEqual({ x: "q", y: "r", z: "s" });
+  });
+
+  // 닫힌 에이전트의 캐릭터는 결과에서 빠지고, 그 캐릭터는 다시 고를 수 있습니다.
+  it("사라진 주소 제거", () => {
+    const got = keepOrPickPortraits({ a: "p", gone: "q" }, ["a", "b"], ["p", "q"], () => 0);
+    expect(got).toEqual({ a: "p", b: "q" });
+    expect(Object.hasOwn(got, "gone")).toBe(false);
+  });
+
+  // 열린 에이전트가 id보다 많으면 겹칠 수밖에 없으므로 전체에서 고릅니다.
+  it("id 소진", () => {
+    expect(keepOrPickPortraits({ a: "p", b: "q" }, ["a", "b", "c"], ["p", "q"], () => 0.6)).toEqual({ a: "p", b: "q", c: "q" });
+    expect(keepOrPickPortraits(null, ["a", "b", "c"], ["p", "q"], seq(0, 0, 0.9))).toEqual({ a: "p", b: "q", c: "q" });
+  });
+
+  // rand가 약속(0 이상 1 미만)을 어겨도 범위 밖 인덱스(undefined)를 내지 않아야 합니다.
+  it("rand 경계", () => {
+    const ids = ["p", "q", "r"];
+    expect(keepOrPickPortraits(null, ["a"], ids, () => 0)).toEqual({ a: "p" });
+    expect(keepOrPickPortraits(null, ["a"], ids, () => 0.9999999999)).toEqual({ a: "r" });
+    expect(keepOrPickPortraits(null, ["a"], ids, () => 1)).toEqual({ a: "r" });
+    expect(keepOrPickPortraits(null, ["a"], ids, () => 7)).toEqual({ a: "r" });
+    expect(keepOrPickPortraits(null, ["a"], ids, () => NaN)).toEqual({ a: "p" });
+    expect(keepOrPickPortraits(null, ["a"], ids, () => -0.5)).toEqual({ a: "p" });
+  });
+
+  // 초상 목록이 바뀌어 prev 값이 더 이상 없는 id면 새 주소처럼 다시 고릅니다. 목록이 비면 배정할 것이 없습니다.
+  it("무효 prev·빈 ids", () => {
+    expect(keepOrPickPortraits({ a: "zz", b: "p" }, ["a", "b"], ["p", "q"], () => 0)).toEqual({ a: "q", b: "p" });
+    expect(Object.keys(keepOrPickPortraits({ a: "p" }, ["a", "b"], [], () => 0))).toEqual([]);
+  });
+
+  // 새 주소는 중복을 빼고 입력 순서대로 고릅니다(assignPortraits처럼 정렬하지 않습니다).
+  it("새 주소는 중복 제거 후 입력 순서", () => {
+    const got = keepOrPickPortraits(undefined, ["b", "a", "b"], ["p", "q", "r"], () => 0);
+    expect(got).toEqual({ b: "p", a: "q" });
+    expect(Object.keys(got)).toHaveLength(2);
+  });
+
+  // 결과는 프로토타입 없는 객체이고, 객체 내장 이름은 prev에 상속된 값으로 착각하지 않습니다.
+  it("특수 키 주소 · 프로토타입 없음 · 기본 ids", () => {
+    const addrs = ["constructor", "__proto__", "toString"];
+    const got = keepOrPickPortraits({}, addrs);
+    expect(Object.getPrototypeOf(got)).toBeNull();
+    for (const a of addrs) {
+      expect(Object.hasOwn(got, a)).toBe(true);
+      expect(IDS).toContain(got[a]);
+    }
+    expect(new Set(addrs.map((a) => got[a])).size).toBe(3);
+  });
+
+  // render가 매번 this.cast를 넘기므로 입력을 바꾸면 안 됩니다.
+  it("prev를 바꾸지 않음", () => {
+    const prev = Object.freeze({ a: "p", gone: "q", bad: "zz" });
+    const got = keepOrPickPortraits(prev, ["a", "bad", "c"], ["p", "q", "r"], () => 0);
+    expect(prev).toEqual({ a: "p", gone: "q", bad: "zz" });
+    expect(got).not.toBe(prev);
+    expect(got).toEqual({ a: "p", bad: "q", c: "r" });
+  });
+});
+
+describe("keepOrPickPortraits property", () => {
+  // 결과를 다음 호출의 prev로 넘기는 열 번짜리 연쇄를 수백 개 돌립니다(render가 this.cast를 이어 쓰는 모양).
+  it("연쇄 적용에서 키·유지·범위·겹치지 않음·prev 불변", () => {
+    const next = rng(20261209);
+    const pool = ["t1", "t2", "t3", "w6", "w13", "w20", "constructor", "__proto__", "a", "b", "c", "d", "e"];
+    for (let round = 0; round < 200; round++) {
+      /** @type {Record<string, string> | null} */
+      let prev = next() < 0.2 ? null : Object.create(null);
+      for (let step = 0; step < 10; step++) {
+        const ids = IDS.slice(0, 1 + Math.floor(next() * 10));
+        const addrs = shuffled(next, pool).slice(0, Math.floor(next() * 14));
+        if (next() < 0.3 && addrs.length) addrs.push(addrs[0]);
+        // 가끔 prev에 지금 ids 밖의 값을 심습니다.
+        if (prev && addrs.length && next() < 0.2) prev[addrs[0]] = "zz";
+        const rand = () => {
+          const r = next();
+          return r < 0.05 ? 1 : r < 0.1 ? NaN : r < 0.15 ? 0 : next();
+        };
+        const before = prev ? { ...prev } : prev;
+        const frozen = prev ? Object.freeze({ ...prev }) : prev;
+        const got = keepOrPickPortraits(frozen, addrs, ids, rand);
+        const unique = [...new Set(addrs)];
+        // ① 결과 키 = 중복 제거한 addresses
+        expect(Object.keys(got).sort()).toEqual([...unique].sort());
+        /** @type {string[]} */
+        const keptValues = [];
+        for (const a of unique) {
+          // ③ 모든 값은 ids 안
+          expect(ids).toContain(got[a]);
+          // ② prev에 있고 값이 ids에 있으면 그대로
+          if (before && Object.hasOwn(before, a) && ids.includes(before[a])) {
+            expect(got[a]).toBe(before[a]);
+            keptValues.push(before[a]);
+          }
+        }
+        // ④ 주소 수 ≤ ids 수이면 서로 다름 — 유지한 값끼리 이미 겹친 경우(이전 단계에서 id가 모자랐을 때)는 ②가 우선합니다.
+        if (unique.length <= ids.length && new Set(keptValues).size === keptValues.length) {
+          expect(new Set(Object.values(got)).size).toBe(unique.length);
+        }
+        // id가 남아 있는 동안은 새로 준 값이 유지한 값과 겹치지 않음
+        const fresh = unique.filter((a) => !(before && Object.hasOwn(before, a) && ids.includes(before[a])));
+        if (new Set(keptValues).size + fresh.length <= ids.length) {
+          for (const a of fresh) expect(keptValues).not.toContain(got[a]);
+        }
+        // ⑤ prev 불변
+        expect(frozen).toEqual(before);
+        prev = { ...got };
+      }
     }
   });
 });

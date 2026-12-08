@@ -139,6 +139,33 @@ describe("파티 카드 초상·사선 띠·초상 접기", () => {
     expect(source).toContain(".child(image(face[portraitState(a.status)]).w(50).h(50).flex_none()))");
   });
 
+  it("초상은 열린 에이전트 기준으로 유지·무작위 배정한다", () => {
+    // 인스턴스에 배정을 들고 있어야 접었다 펴도 같은 캐릭터이고, 접힌 그룹·rail에서도 배정을 갱신해야 합니다.
+    expect(source).toContain("this.cast = Object.create(null);");
+    const line = source.split("\n").find((l) => l.includes("keepOrPickPortraits(this.cast,"));
+    expect(line, "keepOrPickPortraits(this.cast, 줄 없음").toBeDefined();
+    expect(line).toContain("this.cast = keepOrPickPortraits(this.cast, groups.flatMap((g) => g.members.map((a) => a.address)));");
+    expect(line).not.toContain("folded");
+    expect(source).toContain("const cast = collapsed ? null : this.cast;");
+    expect(source).not.toContain("assignPortraits(groups");
+  });
+
+  it("this.cast는 init에서 한 번 비우고 render에서 조건 없이 한 번 이어 간다", () => {
+    // render에서 다시 비우면 열린 동안 유지가 깨지고, 조건으로 감싸면 rail에서 배정이 갱신되지 않습니다.
+    expect(source.match(/this\.cast = /g), "this.cast 배정은 init 1 + render 1").toHaveLength(2);
+    expect(source.match(/this\.cast = Object\.create\(null\);/g)).toHaveLength(1);
+    const init = block("  init(_props, cx) {\n", "\n  }\n");
+    expect(init).toContain("    this.cast = Object.create(null);\n");
+    const assigns = source.split("\n").filter((l) => l.includes("this.cast = keepOrPickPortraits("));
+    expect(assigns).toHaveLength(1);
+    const line = assigns[0];
+    expect(line.trim().startsWith("this.cast = keepOrPickPortraits(")).toBe(true);
+    expect(line).not.toMatch(/\bif\b|\?|&&|\|\|/);
+    expect(init).not.toContain("keepOrPickPortraits(");
+    // render 본문 바로 아래 들여쓰기(4칸)에서 배정한 뒤 cast를 고릅니다. 여러 줄 if·블록으로 감싸거나 순서를 바꾸면 깨집니다.
+    expect(source).toContain("\n    this.cast = keepOrPickPortraits(this.cast, groups.flatMap((g) => g.members.map((a) => a.address)));\n    const cast = collapsed ? null : this.cast;\n");
+  });
+
   it("사선 띠는 blocked이고 calm이 아닐 때만", () => {
     expect(source).toContain('.when(a.status === "blocked" && !calm, (el) => el.child(svg(ASSETS.slash)');
   });

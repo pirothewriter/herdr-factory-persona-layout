@@ -3,7 +3,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
-import { PORTRAIT_IDS, appLabel, assignPortraits, faceEmoji, hexColor, isCalm, portraitState, pulseFor, stampFor, subSummary, titleLetters } from "./view.js";
+import { PORTRAIT_IDS, appLabel, faceEmoji, hexColor, isCalm, keepOrPickPortraits, portraitState, pulseFor, stampFor, subSummary, titleLetters } from "./view.js";
 
 const FONT = "PP Fraktion Mono";
 // 콜링카드 팔레트(대비 4.5 이상). 색 메서드에는 #색만 넘긴다.
@@ -135,6 +135,9 @@ export default class Agents extends View {
   init(_props, cx) {
     if (props()?.sortMenu) return;
     this.folded = new Set();
+    // 열린 에이전트별 초상 캐릭터. 접었다 펴도 유지하고 저장하지 않는다.
+    /** @type {Record<string, string>} */
+    this.cast = Object.create(null);
     // Each agent's last state and when it changed (ms), kept across restarts.
     try { this.changed = JSON.parse(localStorage.getItem("changed") ?? "{}"); } catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
@@ -478,8 +481,10 @@ export default class Agents extends View {
       else groups.push({ id, label: byPriority ? SECTION[r] : a.space_name || "", status: byPriority ? SECTION_STATUS[r] : null, members: [a] });
     }
 
-    // 펼친 상태에서 카드로 그려질 에이전트(접힌 그룹 제외)에만 초상을 고른다. rail과 하위 에이전트는 배정하지 않는다.
-    const cast = collapsed ? null : assignPortraits(groups.filter((g) => !this.folded.has(g.id)).flatMap((g) => g.members.map((a) => a.address)));
+    // 카드 에이전트(접힌 그룹·rail 포함)의 초상 배정을 이어 간다: 있던 캐릭터는 유지, 새 에이전트만 안 쓰인 캐릭터에서 무작위.
+    // 그리기는 펼친 상태에서만 하고, 하위 에이전트는 배정하지 않는다.
+    this.cast = keepOrPickPortraits(this.cast, groups.flatMap((g) => g.members.map((a) => a.address)));
+    const cast = collapsed ? null : this.cast;
 
     // A group's header; it folds the group. Folded, it says how many and the most urgent state.
     const header = (g) => {
