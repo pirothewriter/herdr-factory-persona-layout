@@ -86,6 +86,9 @@ describe("render 구조(characterization)", () => {
       "await loadChanges(",
       "if (seq !== this.seq || slug !== this.slug) return;",
     ]);
+    // slug 결정 줄: 고정 prop > 직접 고른(또는 복원한) slug > 오늘 런 로그의 최근 slug
+    expect(count(source, "const slug = ")).toBe(1);
+    expect(count(r, "        const slug = this.slugUnsafe ? null : this.fixed ?? (this.manual ? this.slug : pickSlug(parsed.slugs, null));\n")).toBe(1);
   });
 });
 
@@ -229,3 +232,143 @@ function this_body_free(a) {
   const body = a.slice(a.indexOf('v_flex().id("factory-review-body")'));
   return !body.includes("tasksSection(");
 }
+
+describe("review slug 저장·복원", () => {
+  it("고른 slug를 shared에 저장하고 시작할 때 복원한다", () => {
+    // import 줄
+    expect(source).toContain('\nimport { checking, exec, props, readTextFile, run, setShared, shared, theme, watchFolder } from "herdr";\n');
+    expect(source).toContain('\nimport { REVIEW_KEY, restoreSlug, taskRows, taskSummary } from "./panel.js";\n');
+    expect(count(source, "setShared(REVIEW_KEY")).toBe(2); // choose 저장 1 + 복원 slug 버리기 1
+    expect(count(source, "restoreSlug(")).toBe(1);
+    expect(count(source, "shared(REVIEW_KEY)")).toBe(1);
+
+    // choose 블록 전체
+    const chooseExpected = [
+      "  choose(slug, cx) {",
+      "    this.picking = false;",
+      "    if (slug !== this.slug) {",
+      "      this.manual = true;",
+      "      this.restored = false;",
+      "      setShared(REVIEW_KEY, { slug });",
+      "      this.switchTo(slug);",
+      "      this.reload(cx);",
+      "    }",
+      "    cx.notify();",
+      "  }",
+    ].join("\n");
+    expect(block("  choose(slug, cx) {\n", "\n  }")).toBe(chooseExpected);
+
+    // start 블록 전체
+    const startExpected = [
+      "  start(factory, fixed, cx) {",
+      "    for (const pending of this.watches.values()) pending.cancel();",
+      "    this.watches.clear();",
+      "    this.watchToken++;",
+      "    this.seq++;",
+      "    this.reloading = false;",
+      "    this.again = false;",
+      "    this.factory = factory;",
+      "    this.fixedProp = fixed;",
+      "    this.slugUnsafe = fixed !== null && !isSafeSlug(fixed);",
+      "    this.fixed = fixed !== null && !this.slugUnsafe ? fixed : null;",
+      "    this.slug = this.fixed;",
+      "    this.slugs = [];",
+      "    this.manual = false;",
+      "    this.restored = false;",
+      "    if (this.fixed === null && !this.slugUnsafe) {",
+      "      const saved = restoreSlug(shared(REVIEW_KEY));",
+      "      if (saved !== null) { this.slug = saved; this.manual = true; this.restored = true; }",
+      "    }",
+      "    this.model = null;",
+      "    this.tasks = null;",
+      '    this.phase = "loading";',
+      '    this.detail = "";',
+      "    this.runsFailed = false;",
+      "    this.picking = false;",
+      "    this.watchedSlug = undefined;",
+      "    this.watchFailed = false;",
+      "    this.debouncing = false;",
+      "    if (factory === null) return;",
+      "    this.reload(cx);",
+      "  }",
+    ].join("\n");
+    expect(block("  start(factory, fixed, cx) {\n", "\n  }")).toBe(startExpected);
+  });
+
+  it("사라진 복원 slug는 버리고 자동 추적한다", () => {
+    // 상태: init에서 false. 대입은 init·start 2·choose·ready·버리기 = 6곳
+    expect(init()).toContain(
+      "    /** 시작할 때 shared에서 복원한 slug를 아직 확인하지 않았는지. 명세 폴더나 worktree가 사라졌으면 버린다 */\n" +
+        "    this.restored = false;\n",
+    );
+    expect(count(source, "this.restored = ")).toBe(6);
+    expect(count(source, "this.manual = ")).toBe(5); // init · start 2 · choose · dropRestored
+    expect(count(source, "this.restored = true;")).toBe(1);
+
+    // 버리기: 복원 해제·자동 추적·저장값 삭제·reload 한 번 더. 메서드 블록 전체
+    const dropExpected = [
+      "  dropRestored() {",
+      "    this.restored = false;",
+      "    this.manual = false;",
+      "    setShared(REVIEW_KEY, null);",
+      "    this.again = true;",
+      "  }",
+    ].join("\n");
+    expect(block("  dropRestored() {\n", "\n  }")).toBe(dropExpected);
+    expect(count(source, "this.dropRestored()")).toBe(2);
+    expect(count(source, "setShared(REVIEW_KEY, null)")).toBe(1);
+
+    const r = reload();
+    const guard = "if (seq !== this.seq || slug !== this.slug) return;";
+    // ① 복원 slug는 03-tasks.md 전에 00-intake.md를 읽고, 가드 뒤 null(예외 포함)이면 버린다
+    const intakeCheck =
+      "        // 시작할 때 복원한 slug는 명세 폴더가 남아 있는지 먼저 본다. 없으면 저장값을 버리고 자동 추적으로 돌아간다.\n" +
+      "        if (this.restored) {\n" +
+      "          /** @type {string | null} */\n" +
+      "          let intake = null;\n" +
+      "          try {\n" +
+      "            intake = await readTextFile(`${factory}/doc/specs/${slug}/00-intake.md`);\n" +
+      "          } catch {\n" +
+      "            intake = null;\n" +
+      "          }\n" +
+      `          ${guard}\n` +
+      "          if (intake === null) {\n" +
+      "            this.dropRestored();\n" +
+      "            return;\n" +
+      "          }\n" +
+      "        }\n";
+    expect(count(r, intakeCheck)).toBe(1);
+    expect(count(source, "00-intake.md`)")).toBe(1);
+    expectOrder(r, ["if (slug === null) {", "if (this.restored) {", "00-intake.md`)", "this.dropRestored();", "03-tasks.md`)"]);
+
+    // ② 변경 결과: ready면 확인 끝, 복원 slug의 worktree가 없으면 가드 뒤 버린다
+    const resultBranch =
+      `        ${guard}\n` +
+      '        if (result.phase === "ready" && result.model) {\n' +
+      "          this.restored = false;\n" +
+      "          this.model = result.model;\n" +
+      '          this.phase = "ready";\n' +
+      '          this.detail = "";\n' +
+      '        } else if (this.restored && result.phase === "noRepo" && result.reason === "worktree가 없습니다") {\n' +
+      "          this.dropRestored();\n" +
+      "          return;\n" +
+      "        } else {\n" +
+      "          this.model = null;\n" +
+      '          this.phase = "noRepo";\n' +
+      '          this.detail = result.reason ?? "";\n' +
+      "        }\n";
+    expect(count(r, resultBranch)).toBe(1);
+
+    // finally가 again을 보고 reload를 다시 부른다(버린 뒤 pickSlug로 고른다)
+    expect(r).toContain(
+      "      } finally {\n" +
+        "        if (seq === this.seq) {\n" +
+        "          this.reloading = false;\n" +
+        "          if (this.again) {\n" +
+        "            this.again = false;\n" +
+        "            this.reload(cx);\n" +
+        "          }\n" +
+        "        }\n",
+    );
+  });
+});

@@ -2,10 +2,10 @@
 // 계산은 changes-load·changes-view·tasks·watch 가 하고, 이 파일은 읽기 연결·watch·render만 한다. 모든 글자는 평문이다.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, exec, props, readTextFile, run, theme, watchFolder } from "herdr";
+import { checking, exec, props, readTextFile, run, setShared, shared, theme, watchFolder } from "herdr";
 import { loadChanges } from "./changes-load.js";
 import { errorsNote, flowSteps, headline, readingRows, statusLine } from "./changes-view.js";
-import { taskRows, taskSummary } from "./panel.js";
+import { REVIEW_KEY, restoreSlug, taskRows, taskSummary } from "./panel.js";
 import { isSafeSlug, parseRuns, parseTasksMd, pickSlug } from "./tasks.js";
 import { isRelevantEvent, localDate, watchDirs } from "./watch.js";
 
@@ -59,6 +59,8 @@ export default class FactoryReview extends View {
     this.slugs = [];
     /** 목록에서 직접 고른 slug가 있으면 최근 활성 slug로 자동 갱신하지 않는다 */
     this.manual = false;
+    /** 시작할 때 shared에서 복원한 slug를 아직 확인하지 않았는지. 명세 폴더나 worktree가 사라졌으면 버린다 */
+    this.restored = false;
     /** @type {import("./changes.js").ChangeModel | null} */
     this.model = null;
     /** @type {"loading" | "empty" | "noRepo" | "ready" | "error"} */
@@ -106,6 +108,11 @@ export default class FactoryReview extends View {
     this.slug = this.fixed;
     this.slugs = [];
     this.manual = false;
+    this.restored = false;
+    if (this.fixed === null && !this.slugUnsafe) {
+      const saved = restoreSlug(shared(REVIEW_KEY));
+      if (saved !== null) { this.slug = saved; this.manual = true; this.restored = true; }
+    }
     this.model = null;
     this.tasks = null;
     this.phase = "loading";
@@ -161,6 +168,21 @@ export default class FactoryReview extends View {
           this.phase = "empty";
           return;
         }
+        // 시작할 때 복원한 slug는 명세 폴더가 남아 있는지 먼저 본다. 없으면 저장값을 버리고 자동 추적으로 돌아간다.
+        if (this.restored) {
+          /** @type {string | null} */
+          let intake = null;
+          try {
+            intake = await readTextFile(`${factory}/doc/specs/${slug}/00-intake.md`);
+          } catch {
+            intake = null;
+          }
+          if (seq !== this.seq || slug !== this.slug) return;
+          if (intake === null) {
+            this.dropRestored();
+            return;
+          }
+        }
         // 작업 절: 이 slug의 03-tasks.md. 늦게 온 응답·다른 slug의 응답은 버린다.
         try {
           const text = await readTextFile(`${factory}/doc/specs/${slug}/03-tasks.md`);
@@ -186,9 +208,13 @@ export default class FactoryReview extends View {
         });
         if (seq !== this.seq || slug !== this.slug) return;
         if (result.phase === "ready" && result.model) {
+          this.restored = false;
           this.model = result.model;
           this.phase = "ready";
           this.detail = "";
+        } else if (this.restored && result.phase === "noRepo" && result.reason === "worktree가 없습니다") {
+          this.dropRestored();
+          return;
         } else {
           this.model = null;
           this.phase = "noRepo";
@@ -209,6 +235,16 @@ export default class FactoryReview extends View {
         cx.notify();
       }
     });
+  }
+
+  /**
+   * 복원한 slug를 버린다. 저장값을 지우고 자동 추적으로 돌아간 뒤, finally가 reload를 한 번 더 해서 pickSlug로 고른다.
+   */
+  dropRestored() {
+    this.restored = false;
+    this.manual = false;
+    setShared(REVIEW_KEY, null);
+    this.again = true;
   }
 
   /**
@@ -296,6 +332,8 @@ export default class FactoryReview extends View {
     this.picking = false;
     if (slug !== this.slug) {
       this.manual = true;
+      this.restored = false;
+      setShared(REVIEW_KEY, { slug });
       this.switchTo(slug);
       this.reload(cx);
     }
