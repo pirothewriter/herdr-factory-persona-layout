@@ -1,6 +1,6 @@
 // 뷰어의 문서 표시 보조(자르기·링크 허용·선택 읽기) 순수 로직 검사
 import { describe, expect, it } from "vitest";
-import { headerButtons, isCalm, isOpenableLink, needsReload, normalizePath, parentDir, pickLatest, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
+import { PANEL_CHILDREN, PANEL_KEY, isCalm, isOpenableLink, needsReload, normalizePath, panelCommand, panelTabs, parentDir, pickLatest, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
 import { normalizePath as treeNormalizePath } from "../mods/factory-files/tree.js";
 
 const SEED = Number(process.env.FACTORY_SEED ?? 20261202);
@@ -400,11 +400,57 @@ describe("isCalm", () => {
   });
 });
 
-describe("headerButtons", () => {
-  it("changes·review 두 버튼을 이 순서로, panel-body 스택 선택 인자와 함께 돌려준다", () => {
-    expect(headerButtons()).toEqual([
-      { label: "changes", id: "factory-viewer-changes", args: { stack: "panel-body", child: "changes" } },
-      { label: "review", id: "factory-viewer-review", args: { stack: "panel-body", child: "review" } },
+describe("panelTabs", () => {
+  /** @param {string} child @param {boolean} active */
+  const tab = (child, active) => ({
+    label: child, id: `factory-panel-tab-${child}`, child, active, args: { stack: "panel-body", child },
+  });
+
+  // factory-review/panel.js·factory-files/selection.js와 같은 키·순서여야 한다(Task 2.4가 동일성 단언).
+  it("상수: shared 키와 panel-body child 순서", () => {
+    expect(PANEL_KEY).toBe("factory-panel.active");
+    expect(PANEL_CHILDREN).toEqual(["viewer", "changes", "review"]);
+  });
+
+  it.each(["viewer", "changes", "review"])("세 탭을 viewer·changes·review 순서로, current(%s)만 active", (current) => {
+    expect(panelTabs(current)).toEqual([
+      tab("viewer", current === "viewer"),
+      tab("changes", current === "changes"),
+      tab("review", current === "review"),
     ]);
+  });
+
+  // 대소문자·접두·비문자열은 어느 탭과도 같지 않다.
+  it.each([["VIEWER"], ["viewerx"], ["panel-viewer"], [""], ["x"], [null], [undefined], [0], [1], [{ child: "viewer" }], [["viewer"]]])(
+    "알 수 없는 current(%j)면 모두 비활성",
+    (current) => {
+      expect(panelTabs(current)).toEqual([tab("viewer", false), tab("changes", false), tab("review", false)]);
+    },
+  );
+
+  it("호출마다 새 배열·객체(호출자가 고쳐도 다음 결과에 남지 않음)", () => {
+    const first = panelTabs("viewer");
+    first[0].active = false;
+    first[1].args.child = "review";
+    expect(panelTabs("viewer")).toEqual([tab("viewer", true), tab("changes", false), tab("review", false)]);
+  });
+});
+
+describe("panelCommand", () => {
+  it.each([
+    ["panel-viewer", "viewer"],
+    ["panel-changes", "changes"],
+    ["panel-review", "review"],
+  ])("%s → %s", (command, child) => {
+    expect(panelCommand(command)).toBe(child);
+  });
+
+  // 정확히 일치할 때만. 접두·접미·대소문자·공백이 다르면 null.
+  it.each([
+    ["panel-viewerx"], ["xpanel-viewer"], ["panel-"], ["panel"], [""], ["viewer"], ["changes"],
+    ["PANEL-VIEWER"], ["panel-Viewer"], [" panel-viewer"], ["panel-viewer "], ["panel-viewer\n"],
+    ["panel-panel-viewer"], ["focus"], [null], [undefined], [0], [1], [{}], [["panel-viewer"]],
+  ])("%j → null", (command) => {
+    expect(panelCommand(command)).toBeNull();
   });
 });

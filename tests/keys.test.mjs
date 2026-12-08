@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import layoutJson from "../layouts/factory.json" with { type: "json" };
+import { panelCommand } from "../mods/factory-viewer/doc.js";
 
 /** @typedef {{ id: string, type: string, children?: LayoutNode[], floating?: LayoutNode[] }} LayoutNode */
 /** @typedef {{ command: string, args: Record<string, unknown> }} Action */
@@ -22,12 +23,16 @@ const bindings = async () => Object.entries((await loadKeys())["layout:factory"]
 
 // keys.json의 값은 `name:value`(값이 첫 인자) 문자열이거나 {command, args} 객체입니다(AGENTS.md "Keys").
 // 문자열은 인자를 하나만 담으므로 인자가 둘인 layout.select는 객체여야 합니다.
+// `<mod>:<command>` 문자열은 그 mod의 nextCommand()로 command를 보냅니다(types/herdr.d.ts nextCommand).
+// 이름에 `.`이 있는 layout.toggle과 구별되도록 mod 이름은 소문자·숫자·`-`만 받습니다.
 /** @param {unknown} value @returns {Action} */
 const toAction = (value) => {
   if (typeof value === "string") {
-    const match = /^layout\.toggle:(.+)$/.exec(value);
-    if (!match) throw new Error(`문자열 형식은 layout.toggle:<id>만 가능합니다: ${value}`);
-    return { command: "layout.toggle", args: { id: match[1] } };
+    const toggle = /^layout\.toggle:(.+)$/.exec(value);
+    if (toggle) return { command: "layout.toggle", args: { id: toggle[1] } };
+    const mod = /^([a-z0-9-]+):([a-z0-9-]+)$/.exec(value);
+    if (!mod) throw new Error(`문자열 형식은 layout.toggle:<id> 또는 <mod>:<command>만 가능합니다: ${value}`);
+    return { command: "mod", args: { mod: mod[1], command: mod[2] } };
   }
   const object = /** @type {Action} */ (value);
   // 오타 난 필드(arg 등)는 인자가 빠진 명령이 됩니다.
@@ -64,27 +69,39 @@ describe("형식", () => {
 
 describe("교차 확인", () => {
   // 빈 섹션이나 빠진·중복된 동작은 아래의 개별 검사를 그냥 통과하므로 동작 집합을 정확히 고정합니다.
+  // 패널 선택은 viewer mod 명령으로 보냅니다. viewer가 활성 탭을 shared에 기록한 뒤 layout.select합니다.
   it("패널 토글, viewer·changes·review 선택이 하나씩", async () => {
     const found = await actions();
     expect(found).toHaveLength(4);
     expect(found).toEqual(
       expect.arrayContaining([
         { command: "layout.toggle", args: { id: "panel" } },
-        { command: "layout.select", args: { stack: "panel-body", child: "viewer" } },
-        { command: "layout.select", args: { stack: "panel-body", child: "changes" } },
-        { command: "layout.select", args: { stack: "panel-body", child: "review" } },
+        { command: "mod", args: { mod: "factory-viewer", command: "panel-viewer" } },
+        { command: "mod", args: { mod: "factory-viewer", command: "panel-changes" } },
+        { command: "mod", args: { mod: "factory-viewer", command: "panel-review" } },
       ]),
     );
   });
   // layout의 노드 id가 바뀌면 키는 오류 토스트만 띄웁니다. layout 파일과 직접 대조합니다.
+  // mod 명령은 mod 폴더가 있어야 하고, factory-viewer 명령은 panelCommand가 panel-body의 실제 child로 해석해야 합니다.
   it("명령의 id·stack·child가 layouts/factory.json의 실제 노드를 가리킴", async () => {
     const found = await actions();
     expect(found.length).toBeGreaterThan(0);
+    const panelBody = nodes.find((n) => n.id === "panel-body");
+    expect(panelBody?.type).toBe("stack");
     for (const { command, args } of found) {
-      expect(["layout.toggle", "layout.select"]).toContain(command);
+      expect(["layout.toggle", "layout.select", "mod"]).toContain(command);
       if (command === "layout.toggle") {
         expect(Object.keys(args)).toEqual(["id"]);
         expect(nodes.map((n) => n.id)).toContain(args.id);
+      } else if (command === "mod") {
+        const dir = path.resolve(import.meta.dirname, "..", "mods", String(args.mod));
+        expect(fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory(), String(args.mod)).toBe(true);
+        if (args.mod === "factory-viewer") {
+          const child = panelCommand(args.command);
+          expect(child, String(args.command)).not.toBeNull();
+          expect((panelBody?.children ?? []).map((c) => c.id)).toContain(child);
+        }
       } else {
         expect(Object.keys(args).sort()).toEqual(["child", "stack"]);
         const stack = nodes.find((n) => n.id === args.stack);
@@ -92,6 +109,18 @@ describe("교차 확인", () => {
         expect((stack?.children ?? []).map((c) => c.id)).toContain(args.child);
       }
     }
+  });
+});
+
+describe("패널 키", () => {
+  // 조합은 바꾸지 않고 값만 viewer 명령으로 바꿉니다. 사용자가 이미 합친 keys.json의 키 위치가 그대로입니다.
+  it("패널 키는 factory-viewer 명령이고 조합이 그대로다", async () => {
+    expect((await loadKeys())["layout:factory"]).toEqual({
+      "ctrl-shift-j": "layout.toggle:panel",
+      "ctrl-shift-d": "factory-viewer:panel-viewer",
+      "ctrl-shift-g": "factory-viewer:panel-changes",
+      "ctrl-shift-r": "factory-viewer:panel-review",
+    });
   });
 });
 

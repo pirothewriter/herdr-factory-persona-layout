@@ -1,8 +1,8 @@
 // 탐색기(factory-files)에서 고른 마크다운 파일을 그리는 뷰어. 파일이 바뀌면 다시 읽는다.
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { checking, focused, props, readTextFile, run, shared, theme, watchFolder } from "herdr";
-import { SELECTED_KEY, headerButtons, isCalm, isOpenableLink, needsReload, parentDir, pickLatest, truncate } from "./doc.js";
+import { checking, focused, nextCommand, props, readTextFile, run, setShared, shared, theme, watchFolder } from "herdr";
+import { PANEL_KEY, SELECTED_KEY, isCalm, isOpenableLink, needsReload, panelCommand, panelTabs, parentDir, pickLatest, truncate } from "./doc.js";
 
 const TEXT_LIMIT = 400000;
 const DEBOUNCE_MS = 500;
@@ -68,7 +68,11 @@ function areaTitle(calm) {
 }
 
 export default class FactoryViewer extends View {
-  init() {
+  /**
+   * @param {import("gpui-shell").Props | undefined} _props
+   * @param {import("gpui-kit").AsyncContext} cx
+   */
+  init(_props, cx) {
     /** @type {string | null} */
     this.loadedPath = null;
     this.text = "";
@@ -82,6 +86,31 @@ export default class FactoryViewer extends View {
     this.pendingWatch = null;
     this.watchFailed = false;
     this.debouncing = false;
+    // 시작할 때 한 번, 저장된 활성 탭으로 되돌렸는지(render 첫머리).
+    this.restored = false;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const child = panelCommand(await nextCommand());
+        if (child) {
+          this.selectPanel(child);
+          cx.notify();
+        }
+      }
+    });
+  }
+
+  /**
+   * 오른쪽 패널 탭을 바꾸고 활성 탭을 shared에 기록한다. 탭 바 클릭과 키 명령(keys.json "factory-viewer:panel-<child>")이 부른다.
+   *
+   * @param {string} child layouts/factory.json panel-body의 child id
+   */
+  selectPanel(child) {
+    setShared(PANEL_KEY, child);
+    try {
+      run("layout.select", { stack: "panel-body", child });
+    } catch {
+      // factory layout이 아니면 panel-body가 없다. 기록만 남긴다.
+    }
   }
 
   /**
@@ -193,6 +222,18 @@ export default class FactoryViewer extends View {
 
   /** @param {import("gpui-kit").Context} cx */
   render(cx) {
+    if (!checking() && !this.restored) {
+      this.restored = true;
+      const saved = shared(PANEL_KEY);
+      if (saved === "changes" || saved === "review") {
+        try {
+          run("layout.select", { stack: "panel-body", child: saved });
+        } catch {
+          // factory layout이 아니면 panel-body가 없다.
+        }
+      }
+    }
+    // layout 기본 활성 자식이 viewer라 viewer가 먼저 그려진다. 저장된 탭이 changes·review면 위에서 한 번 옮긴다.
     const focus = focused();
     // space와 무관하게 마지막으로 연 문서. 다른 space·탭에 다녀와도 비지 않는다. focus는 경로 표시에만 쓴다.
     const path = pickLatest(shared(SELECTED_KEY))?.path ?? null;
@@ -207,11 +248,12 @@ export default class FactoryViewer extends View {
       .child(areaTitle(calm))
       .child(div().flex_1().min_w(0))
       .child(h_flex().flex_none().gap(6).items_end()
-        .children(headerButtons().map((button) => div().id(button.id).flex_none().mb(5).px(10).py(2).cursor_pointer()
-          .bg(BAND_TEXT).text_color(BAND).text_size(11).font_bold()
-          .hover((s) => s.bg(AMBER))
-          .on_click(() => { run("layout.select", button.args); })
-          .child(button.label))));
+        .children(panelTabs("viewer").map((tab) => div().id(tab.id).flex_none().mb(5).px(10).py(2).text_size(11).font_bold()
+          .when(tab.active, (el) => el.cursor_default().bg(AMBER).text_color(BAND))
+          .when(!tab.active, (el) => el.cursor_pointer().bg(BAND_TEXT).text_color(BAND)
+            .hover((s) => s.bg(AMBER))
+            .on_click(() => { this.selectPanel(tab.child); }))
+          .child(tab.label))));
 
     // 탭 띠(VIEWER) 바로 아래에 붙어 보이지 않게 파일 띠를 키워 이름 위아래에 여백을 둔다.
     const file = path === null ? null : h_flex().flex_none().h(54).px(12).gap(8).items_center()

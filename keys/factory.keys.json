@@ -1,8 +1,8 @@
 {
   "layout:factory": {
     "ctrl-shift-j": "layout.toggle:panel",
-    "ctrl-shift-d": { "command": "layout.select", "args": { "stack": "panel-body", "child": "viewer" } },
-    "ctrl-shift-g": { "command": "layout.select", "args": { "stack": "panel-body", "child": "changes" } },
-    "ctrl-shift-r": { "command": "layout.select", "args": { "stack": "panel-body", "child": "review" } }
+    "ctrl-shift-d": "factory-viewer:panel-viewer",
+    "ctrl-shift-g": "factory-viewer:panel-changes",
+    "ctrl-shift-r": "factory-viewer:panel-review"
   }
 }

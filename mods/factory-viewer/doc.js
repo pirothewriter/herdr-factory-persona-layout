@@ -131,15 +131,30 @@ export function isCalm(given) {
   return given?.calm === true;
 }
 
+/** 오른쪽 패널의 활성 탭을 기록하는 shared 키. factory-review/panel.js·factory-files/selection.js와 같아야 한다. */
+export const PANEL_KEY = "factory-panel.active";
+/** layouts/factory.json panel-body stack의 child id, 탭 바 순서 */
+export const PANEL_CHILDREN = /** @type {const} */ (["viewer", "changes", "review"]);
+
 /**
- * 헤더 버튼: 레이블, 요소 id, `layout.select` 인자. child는 layouts/factory.json의 child id와 같아야 한다.
+ * 공통 3탭 바. current와 같은 child만 active. current가 세 값이 아니면 모두 false.
  *
- * @returns {{label: string, id: string, args: {stack: string, child: string}}[]}
+ * @param {unknown} current
+ * @returns {{label: string, id: string, child: string, active: boolean, args: {stack: string, child: string}}[]}
  */
-export function headerButtons() {
-  return ["changes", "review"].map((child) => ({
-    label: child,
-    id: `factory-viewer-${child}`,
-    args: { stack: "panel-body", child },
+export function panelTabs(current) {
+  return PANEL_CHILDREN.map((child) => ({
+    label: child, id: `factory-panel-tab-${child}`, child,
+    active: child === current, args: { stack: "panel-body", child },
   }));
+}
+
+/**
+ * 키 명령("panel-viewer" 등)을 child로. 정확히 일치할 때만, 그 밖은 null.
+ *
+ * @param {unknown} command
+ * @returns {"viewer" | "changes" | "review" | null}
+ */
+export function panelCommand(command) {
+  return PANEL_CHILDREN.find((child) => command === `panel-${child}`) ?? null;
 }
