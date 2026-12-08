@@ -106,6 +106,19 @@ export function portraitState(status) {
   return typeof status === "string" && FACES.includes(status) ? /** @type {"working" | "blocked" | "idle" | "done"} */ (status) : "working";
 }
 
+/** 표정 → 이모지 모드의 얼굴. */
+const FACE_EMOJI = { working: "😤", blocked: "😱", idle: "😴", done: "😊" };
+
+/**
+ * 상태 → 이모지 얼굴. portraitState와 같은 규칙이라 알 수 없는 값은 working 얼굴.
+ *
+ * @param {string | null | undefined} status
+ * @returns {string}
+ */
+export function faceEmoji(status) {
+  return FACE_EMOJI[portraitState(status)];
+}
+
 /**
  * 32비트 FNV-1a. 같은 입력 → 같은 값, 결과는 0 ≤ n < 2^32 정수(부호 없음). 문자는 UTF-16 code unit 단위.
  *
