@@ -432,7 +432,7 @@ export default class Agents extends View {
         .items_center()
         .gap(6)
         .cursor_pointer()
-        .child(svg(ASSETS.plate).absolute().inset_0().size_full().text_color(a.focused ? PAL.paper : PAL.ink))
+        .child(div().absolute().top(0).left(0).right(0).bottom(0).overflow_hidden().child(svg(ASSETS.plate).w_full().h(60).text_color(a.focused ? PAL.paper : PAL.ink)))
         // 사람을 기다리는 카드만 바탕 오른쪽에 사선 띠. calm이면 장식을 뺀다.
         .when(a.status === "blocked" && !calm, (el) => el.child(svg(ASSETS.slash).absolute().top(6).right(84).w(14).h(48).text_color(PAL.face)))
         .on_hover((on, cx) => {

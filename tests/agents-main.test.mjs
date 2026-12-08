@@ -164,3 +164,16 @@ describe("기존 에셋 키", () => {
     expect(source).toContain(entry);
   });
 });
+
+describe("카드 바탕 판 크기", () => {
+  // 실제 앱에서 absolute svg에 inset_0()·size_full()만 주면 svg가 viewBox 비율대로 사이드바 폭만큼 커져
+  // 다른 카드와 아래 패널을 덮었습니다(FB-1). 판은 크기가 정해진 absolute div 안에 두고 높이를 카드와 같게 고정합니다.
+  it("판 svg는 absolute div로 감싸고 카드 높이(60)를 직접 준다", () => {
+    const line = source.split("\n").find((l) => l.includes("svg(ASSETS.plate)"));
+    expect(line, "판 svg 줄 없음").toBeDefined();
+    expect(line).toContain("div().absolute().top(0).left(0).right(0).bottom(0).overflow_hidden()");
+    expect(line).toContain("svg(ASSETS.plate).w_full().h(60)");
+    expect(line).not.toMatch(/svg\(ASSETS\.plate\)\.absolute\(\)/);
+    expect(line).not.toContain("size_full()");
+  });
+});
