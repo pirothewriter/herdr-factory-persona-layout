@@ -6,6 +6,7 @@ import {
   PORTRAIT_IDS,
   appLabel,
   assignPortraits,
+  faceEmoji,
   hashAddress,
   hexColor,
   isCalm,
@@ -111,6 +112,27 @@ describe("portraitState", () => {
   // 앱이 새 상태를 보내거나 값이 비어도 초상이 사라지지 않게 기본 표정(working)을 써야 합니다.
   it.each(["error", "", null, undefined, "WORKING", "BLOCKED", "Idle", "DONE", "constructor", "toString", "__proto__"])("알 수 없는 값은 working: %s", (status) => {
     expect(portraitState(status)).toBe("working");
+  });
+});
+
+describe("faceEmoji", () => {
+  // 이모지 모드에서는 초상 대신 상태별 얼굴을 그립니다. 상태마다 다른 얼굴이어야 카드만 보고 상태를 읽습니다.
+  it.each([
+    ["working", "😤"],
+    ["blocked", "😱"],
+    ["idle", "😴"],
+    ["done", "😊"],
+  ])("%s는 %s", (status, emoji) => {
+    expect(faceEmoji(status)).toBe(emoji);
+  });
+
+  // 초상과 같은 규칙(portraitState): 알 수 없는 값·대소문자 다른 값은 working 얼굴입니다.
+  it.each(["error", "", null, undefined, "WORKING", "BLOCKED", "Idle", "DONE", "constructor", "toString", "__proto__"])("알 수 없는 값은 working 얼굴: %s", (status) => {
+    expect(faceEmoji(status)).toBe("😤");
+  });
+
+  it("네 얼굴은 모두 다르다", () => {
+    expect(new Set(["working", "blocked", "idle", "done"].map(faceEmoji)).size).toBe(4);
   });
 });
 

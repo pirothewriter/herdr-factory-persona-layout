@@ -86,15 +86,21 @@ describe("하위 에이전트 행(subRow)", () => {
 });
 
 describe("도장·시간", () => {
-  it("stamp()는 stampFor·pulseFor로 문구와 점멸을 정하고 calm이면 기울기 에셋을 뺀다", () => {
-    const stamp = block("  stamp(a, calm) {\n", "\n  }\n");
+  it("stamp()는 stampFor·pulseFor로 문구와 점멸을 정하고 calm이거나 tail=false면 기울기 에셋을 뺀다", () => {
+    const stamp = block("  stamp(a, calm, tail = true) {\n", "\n  }\n");
     expect(stamp).toContain("const { label, tone } = stampFor(a.status);");
     expect(stamp).toContain("const pulse = pulseFor(tone, calm);");
-    expect(stamp).toContain(".when(!calm, (el) => el.child(svg(tone === \"alert\" ? ASSETS.tip : ASSETS.slash)");
+    expect(stamp).toContain(".when(!calm && tail, (el) => el.child(svg(tone === \"alert\" ? ASSETS.tip : ASSETS.slash)");
+    // 기울기 에셋은 이 조건 한 곳에서만 그린다(조건 없는 svg 호출이 남으면 tail=false가 의미 없다).
+    expect(stamp.match(/svg\(/g)).toHaveLength(1);
+    // 점멸·테두리는 tail과 무관하게 그대로다(FB-3).
+    expect(stamp).toContain("if (pulse) box = box.loop(\"opacity\", pulse);");
+    expect(stamp).toContain("border_1().border_color(looks.edge)");
   });
 
-  it("펼친 카드는 도장과 경과 시간을 그린다", () => {
-    expect(source).toContain(".child(this.stamp(a, calm))");
+  it("펼친 카드는 도장 뒤 기울기 장식 없이(tail=false) 도장과 경과 시간을 그린다", () => {
+    expect(source).toContain(".child(this.stamp(a, calm, false))");
+    expect(source.match(/this\.stamp\(/g)).toHaveLength(1);
     expect(source).toContain("duration(now - when)");
     expect(source).toContain("const calm = isCalm(props());");
   });
@@ -144,6 +150,37 @@ describe("파티 카드 초상·사선 띠·초상 접기", () => {
     const toggle = fold.indexOf("this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);");
     expect(stop).toBeGreaterThanOrEqual(0);
     expect(toggle).toBeGreaterThan(stop);
+  });
+});
+
+describe("초상/이모지 토글(FB-2)", () => {
+  it("선택은 localStorage \"faces\"에서 읽고, emoji가 아니면 기본 초상이다", () => {
+    expect(source).toContain('try { this.faces = localStorage.getItem("faces") === "emoji" ? "emoji" : "portrait"; } catch { this.faces = "portrait"; }');
+  });
+
+  it("머리의 ag-faces 버튼은 모드를 뒤집고 저장한 뒤 다시 그린다", () => {
+    const toggle = block('.id("ag-faces")', "cx.notify();");
+    const flip = toggle.indexOf('this.faces = this.faces === "emoji" ? "portrait" : "emoji";');
+    const save = toggle.indexOf('try { localStorage.setItem("faces", this.faces); } catch {}');
+    expect(toggle).toContain(".on_click((_e, cx) => {");
+    expect(flip).toBeGreaterThanOrEqual(0);
+    expect(save).toBeGreaterThan(flip);
+  });
+
+  it("토글 버튼은 AGENTS 머리에서 정렬 버튼 앞에 있다", () => {
+    const faces = source.indexOf('.id("ag-faces")');
+    const sort = source.indexOf('.id("ag-sort")');
+    const title = source.indexOf('titleLetters("AGENTS")');
+    expect(faces).toBeGreaterThan(title);
+    expect(sort).toBeGreaterThan(faces);
+  });
+
+  it("이모지 모드는 초상 칸(50×50)에 faceEmoji(a.status)를 가운데 그리고, 초상 모드는 기존 image를 그린다", () => {
+    const fold = block(".child(div().id(`agent-fold-${a.address}`)", ".flex_none())))");
+    expect(fold).toContain('.when(this.faces === "emoji", el => el.child(div().size(50).flex_none().flex().items_center().justify_center()');
+    expect(fold).toContain(".child(faceEmoji(a.status))))");
+    expect(fold).toContain('.when(this.faces !== "emoji", el => el.child(image(face[portraitState(a.status)]).w(50).h(50).flex_none())))');
+    expect(source).toMatch(/import \{[^}]*\bfaceEmoji\b[^}]*\} from "\.\/view\.js";/);
   });
 });
 

@@ -3,7 +3,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
-import { PORTRAIT_IDS, appLabel, assignPortraits, hexColor, isCalm, portraitState, pulseFor, stampFor, subSummary, titleLetters } from "./view.js";
+import { PORTRAIT_IDS, appLabel, assignPortraits, faceEmoji, hexColor, isCalm, portraitState, pulseFor, stampFor, subSummary, titleLetters } from "./view.js";
 
 const FONT = "PP Fraktion Mono";
 // 콜링카드 팔레트(대비 4.5 이상). 색 메서드에는 #색만 넘긴다.
@@ -141,6 +141,8 @@ export default class Agents extends View {
     try { this.pendingPins = JSON.parse(localStorage.getItem("pins") ?? "[]"); } catch { this.pendingPins = []; }
     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
     if (!this.pendingPins.length) localStorage.removeItem("pins");
+    // 카드 얼굴: 초상(기본) 또는 상태별 이모지. 머리의 토글로 바꾸고 재시작 뒤에도 유지한다.
+    try { this.faces = localStorage.getItem("faces") === "emoji" ? "emoji" : "portrait"; } catch { this.faces = "portrait"; }
     this.migratingPins = new Set();
     cx.timer.every(30000, (cx) => cx.notify());
   }
@@ -269,8 +271,8 @@ export default class Agents extends View {
     return div().size(7).mx(3).flex_none().rounded(4).bg(a.status === "done" ? color : withAlpha(t.dim, "00"));
   }
 
-  // 콜링카드의 상태 도장. blocked만 산호 면+점멸, calm이면 점멸·기울기 에셋을 뺀다.
-  stamp(a, calm) {
+  // 콜링카드의 상태 도장. blocked만 산호 면+점멸, calm이면 점멸·기울기 에셋을 뺀다. tail=false면 기울기 에셋만 뺀다.
+  stamp(a, calm, tail = true) {
     const { label, tone } = stampFor(a.status);
     const looks = {
       working: { fg: PAL.coralText, edge: PAL.coralText, face: null },
@@ -287,7 +289,7 @@ export default class Agents extends View {
     if (pulse) box = box.loop("opacity", pulse);
     return h_flex().flex_none().items_center()
       .child(box.child(label))
-      .when(!calm, (el) => el.child(svg(tone === "alert" ? ASSETS.tip : ASSETS.slash).flex_none().w(6).h(20).text_color(looks.edge)));
+      .when(!calm && tail, (el) => el.child(svg(tone === "alert" ? ASSETS.tip : ASSETS.slash).flex_none().w(6).h(20).text_color(looks.edge)));
   }
 
   render(cx) {
@@ -448,7 +450,9 @@ export default class Agents extends View {
             this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
             cx.notify();
           }))
-          .child(image(face[portraitState(a.status)]).w(50).h(50).flex_none()))
+          .when(this.faces === "emoji", el => el.child(div().size(50).flex_none().flex().items_center().justify_center().text_size(34)
+            .child(faceEmoji(a.status))))
+          .when(this.faces !== "emoji", el => el.child(image(face[portraitState(a.status)]).w(50).h(50).flex_none())))
         .child(v_flex().flex_1().min_w(0).justify_center()
           .when(Boolean(app), el => el.child(div().min_w(0).truncate().text_size(10).text_color(a.focused ? PAL.face : t.dim).child(app)))
           .child(h_flex().min_w(0).gap(5).items_center()
@@ -460,7 +464,8 @@ export default class Agents extends View {
           .when(subs.length > 0, el => el.child(fold(a, subs)))
           .when(this.hovered === a.address, el => el.child(pin))
           .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(ink ?? t.dim).child(duration(now - when))))
-          .child(this.stamp(a, calm)));
+          // 카드에서는 도장 뒤 기울기 장식을 그리지 않는다(FB-3).
+          .child(this.stamp(a, calm, false)));
     };
 
     // Groups in list order: spaces (grouped) or priority sections. Agents of a
@@ -529,16 +534,34 @@ export default class Agents extends View {
                 // 영역마다 하이라이트 색을 달리한다(FILES 세이지, SPACES 청록, AGENTS 산호, VIEWER 앰버, REVIEW 라벤더).
                 .when(inverted, (el) => el.px(2).bg(PAL.coralText).text_color(PAL.ink))
                 .child(char))))
-            .child(
-              div()
-                .id("ag-sort")
-                .text_size(11)
-                .text_color(t.dim)
-                .hover((s) => s.text_color(t.foreground))
-                .on_click(() => openOverlay({ mod: "agents", kind: "popup", width: 200, height: 140, props: { sortMenu: true } }))
-                .tooltip(`Sort agents: ${sort.label}`)
-                .child(svg(ICONS[sort.icon]).size(14)),
-            ),
+            .child(h_flex().flex_none().items_center().gap(8)
+              // 초상/이모지 토글. 글자는 지금 모드(IMG 초상, EMO 이모지).
+              .child(
+                div()
+                  .id("ag-faces")
+                  .text_size(10)
+                  .font_bold()
+                  .font_family(FONT)
+                  .text_color(t.dim)
+                  .hover((s) => s.text_color(t.foreground))
+                  .on_click((_e, cx) => {
+                    this.faces = this.faces === "emoji" ? "portrait" : "emoji";
+                    try { localStorage.setItem("faces", this.faces); } catch {}
+                    cx.notify();
+                  })
+                  .tooltip(this.faces === "emoji" ? "Faces: emoji (show portraits)" : "Faces: portraits (show emoji)")
+                  .child(this.faces === "emoji" ? "EMO" : "IMG"),
+              )
+              .child(
+                div()
+                  .id("ag-sort")
+                  .text_size(11)
+                  .text_color(t.dim)
+                  .hover((s) => s.text_color(t.foreground))
+                  .on_click(() => openOverlay({ mod: "agents", kind: "popup", width: 200, height: 140, props: { sortMenu: true } }))
+                  .tooltip(`Sort agents: ${sort.label}`)
+                  .child(svg(ICONS[sort.icon]).size(14)),
+              )),
         ),
       )
       .when(list.length === 0 && !collapsed, (el) =>
