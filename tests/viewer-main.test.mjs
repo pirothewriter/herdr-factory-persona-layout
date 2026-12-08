@@ -3,9 +3,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import * as viewerDoc from "../mods/factory-viewer/doc.js";
 
 const repo = path.resolve(import.meta.dirname, "..");
 const source = fs.readFileSync(path.join(repo, "mods", "factory-viewer", "main.js"), "utf8").replace(/\r\n/g, "\n");
+const docSource = fs.readFileSync(path.join(repo, "mods", "factory-viewer", "doc.js"), "utf8").replace(/\r\n/g, "\n");
 
 /** render 메서드 본문(첫 줄부터 tabs 정의 전까지) */
 function renderHead() {
@@ -48,94 +50,48 @@ function block(start, end) {
 /** @param {RegExp} re 전역 정규식 */
 const count = (re) => (source.match(re) ?? []).length;
 
-// 탭 바 클릭·키 명령은 활성 탭을 shared에 기록하고 layout.select한다. 시작할 때 한 번 저장값으로 되돌린다.
-// 앱 경계(shared 영속·layout.select·nextCommand 수신)는 앱에서 사람이 확인한다(Task 3.1).
-describe("탭 바·selectPanel·복원·키 명령", () => {
-  it("import: herdr의 setShared·nextCommand·checking, doc.js의 PANEL_KEY·panelTabs·panelCommand", () => {
-    expect(source).toContain('import { checking, focused, nextCommand, props, readTextFile, run, setShared, shared, theme, watchFolder } from "herdr";\n');
-    expect(source).toContain('import { PANEL_KEY, SELECTED_KEY, isCalm, isOpenableLink, needsReload, panelCommand, panelTabs, parentDir, pickLatest, truncate } from "./doc.js";\n');
-    expect(source).not.toMatch(/\bheaderButtons\b/);
+// 탭 바·전환·키 명령·시작 시 복원은 공통 탭 바 mod(factory-panel-tabs)가 맡는다(Changelog 2026-12-08 17:44).
+// viewer에 남아 있으면 탭 바가 둘이 되고, 키 명령·복원이 두 mod에서 겹친다.
+describe("viewer에는 패널 전환 코드가 없다", () => {
+  it("import: 전환에 쓰던 herdr·doc.js 이름이 없다", () => {
+    expect(source).toContain('\nimport { checking, focused, props, readTextFile, shared, theme, watchFolder } from "herdr";\n');
+    expect(source).toContain('\nimport { SELECTED_KEY, isCalm, isOpenableLink, needsReload, parentDir, pickLatest, truncate } from "./doc.js";\n');
   });
 
-  // 기록이 먼저다. select가 실패해도(다른 layout) 기록은 남고, select 뒤에 기록하면 예외 시 기록이 빠진다.
-  it("selectPanel은 setShared(PANEL_KEY) 다음 layout.select", () => {
-    expect(block("  selectPanel(child) {\n", "\n  }\n")).toBe([
-      "  selectPanel(child) {",
-      "    setShared(PANEL_KEY, child);",
-      "    try {",
-      '      run("layout.select", { stack: "panel-body", child });',
-      "    } catch {",
-      "      // factory layout이 아니면 panel-body가 없다. 기록만 남긴다.",
-      "    }",
-      "  }",
-      "",
-    ].join("\n"));
-    expect(count(/\bsetShared\(/g)).toBe(1);
-    expect(count(/\bselectPanel\(/g)).toBe(3); // 정의 1 · 탭 클릭 1 · 키 명령 1
+  it("전환·키·복원 코드 출현 0회(공백 변형 포함)", () => {
+    expect(count(/\bnextCommand\b/g)).toBe(0);
+    expect(count(/\bsetShared\s*\(\s*PANEL_KEY/g)).toBe(0);
+    expect(count(/\bsetShared\b/g)).toBe(0);
+    expect(count(/\bpanelTabs\s*\(/g)).toBe(0);
+    expect(count(/\bpanelTabs\b/g)).toBe(0);
+    expect(count(/\bpanelCommand\b/g)).toBe(0);
+    expect(count(/layout\s*\.\s*select/g)).toBe(0);
+    expect(count(/\bPANEL_KEY\b/g)).toBe(0);
+    expect(count(/\bselectPanel\b/g)).toBe(0);
+    expect(count(/\bthis\s*\.\s*restored\b/g)).toBe(0);
+    expect(count(/\brun\s*\(/g)).toBe(0);
+    expect(count(/\.on_click\s*\(/g)).toBe(0);
   });
 
-  // viewer가 활성이다. 활성 탭은 강조만 하고 클릭을 받지 않는다. 비활성 탭은 기존 버튼 모양.
-  it("헤더는 panelTabs(\"viewer\") 3탭 바이고 비활성 탭 클릭만 selectPanel", () => {
-    expect(block("    const tabs = ", "          .child(tab.label))));")).toBe([
+  // checking()은 앱 검사 중 watch를 시작하지 않는 가드로 계속 쓴다.
+  it("checking()은 watch 가드 한 곳에만 남는다", () => {
+    expect(count(/\bchecking\s*\(\s*\)/g)).toBe(1);
+    expect(source).toContain("    if (path === null || checking()) return;\n");
+  });
+
+  // 헤더는 VIEWER 영역 제목 띠만 남는다.
+  it("헤더 블록 전체가 areaTitle 띠뿐이다", () => {
+    expect(block("    const tabs = ", ";\n")).toBe([
       "    const tabs = h_flex().flex_none().h(36).px(12).gap(8).items_end().bg(BAND).border_b_3().border_color(AMBER)",
-      "      .child(areaTitle(calm))",
-      "      .child(div().flex_1().min_w(0))",
-      "      .child(h_flex().flex_none().gap(6).items_end()",
-      '        .children(panelTabs("viewer").map((tab) => div().id(tab.id).flex_none().mb(5).px(10).py(2).text_size(11).font_bold()',
-      "          .when(tab.active, (el) => el.cursor_default().bg(AMBER).text_color(BAND))",
-      "          .when(!tab.active, (el) => el.cursor_pointer().bg(BAND_TEXT).text_color(BAND)",
-      "            .hover((s) => s.bg(AMBER))",
-      "            .on_click(() => { this.selectPanel(tab.child); }))",
-      "          .child(tab.label))));",
-    ].join("\n"));
-    expect(count(/\bpanelTabs\(/g)).toBe(1);
-    expect(count(/\.on_click\(/g)).toBe(1);
-  });
-
-  // check 중에는 앱 layout이 없다. 매 render 복원하면 사용자가 고른 탭을 되돌려 놓는다.
-  // 값이 같으므로 setShared하지 않는다. viewer는 layout 기본 활성이라 복원할 필요가 없다.
-  it("복원은 render 첫머리에서 checking()·this.restored로 가드되고 changes·review만 select", () => {
-    const restore = [
-      "    if (!checking() && !this.restored) {",
-      "      this.restored = true;",
-      "      const saved = shared(PANEL_KEY);",
-      '      if (saved === "changes" || saved === "review") {',
-      "        try {",
-      '          run("layout.select", { stack: "panel-body", child: saved });',
-      "        } catch {",
-      "          // factory layout이 아니면 panel-body가 없다.",
-      "        }",
-      "      }",
-      "    }",
-      "",
-    ].join("\n");
-    expect(renderHead().startsWith("  render(cx) {\n" + restore)).toBe(true);
-    expect(source.split(restore)).toHaveLength(2);
-    expect(count(/\bthis\.restored\s*=(?!=)/g)).toBe(2); // init의 false · 복원의 true
-    expect(source).toContain("    this.restored = false;\n");
-    expect(count(/\bshared\(PANEL_KEY\)/g)).toBe(1);
-    expect(count(/\bchecking\(\)/g)).toBe(2); // watch 가드 · 복원 가드
-  });
-
-  // init이 cx(AsyncContext)를 받으므로 키 명령 루프는 init에서 한 번만 띄운다(render 대체 경로·listening 플래그 없음).
-  it("init에서 nextCommand 루프가 panelCommand로 해석해 selectPanel하고 다시 그린다", () => {
-    const init = block("  init(_props, cx) {\n", "\n  }\n");
-    expect(init).toContain([
-      "    this.restored = false;",
-      "    cx.spawn(async (cx) => {",
-      "      for (;;) {",
-      "        const child = panelCommand(await nextCommand());",
-      "        if (child) {",
-      "          this.selectPanel(child);",
-      "          cx.notify();",
-      "        }",
-      "      }",
-      "    });",
-      "  }",
+      "      .child(areaTitle(calm));",
       "",
     ].join("\n"));
-    expect(count(/\bnextCommand\(/g)).toBe(1);
-    expect(count(/\bpanelCommand\(/g)).toBe(1);
-    expect(count(/\bthis\.listening\b/g)).toBe(0);
+    expect(count(/\bareaTitle\s*\(/g)).toBe(2); // 정의 1 · 헤더 1
+  });
+
+  // 패널 상수·함수는 factory-panel-tabs/tabs.js에만 있다.
+  it.each([["PANEL_KEY"], ["PANEL_CHILDREN"], ["panelTabs"], ["panelCommand"]])("doc.js에 %s export·출현이 없다", (name) => {
+    expect(Object.hasOwn(viewerDoc, name)).toBe(false);
+    expect(docSource.match(new RegExp(`\\b${name}\\b`, "g")) ?? []).toHaveLength(0);
   });
 });

@@ -1,5 +1,5 @@
 // 오른쪽 패널 공통 탭 바(factory-panel-tabs)의 순수 로직: 탭 목록·활성 판정·키 명령 해석.
-// mod끼리는 import할 수 없어 factory-viewer/doc.js·factory-files/selection.js에 같은 정의를 복제했으므로 동일성도 검사합니다.
+// mod끼리는 import할 수 없어 factory-files/selection.js(PANEL_KEY)·factory-viewer/doc.js(isCalm)에 같은 정의를 복제했으므로 동일성도 검사합니다.
 import { describe, expect, it } from "vitest";
 import { PANEL_CHILDREN, PANEL_KEY, activeChild, isCalm, panelCommand, panelTabs } from "../mods/factory-panel-tabs/tabs.js";
 import * as viewerDoc from "../mods/factory-viewer/doc.js";
@@ -90,24 +90,9 @@ describe("isCalm", () => {
 });
 
 describe("동일성", () => {
-  // 세 mod가 같은 shared 키를 써야 파일 클릭(files)·탭 바(panel-tabs)·viewer가 같은 활성 탭을 본다.
-  it("PANEL_KEY가 factory-viewer/doc.js·factory-files/selection.js와 같다", () => {
-    expect(viewerDoc.PANEL_KEY).toBe(PANEL_KEY);
+  // 파일 클릭(files)과 탭 바(panel-tabs)가 같은 shared 키를 써야 같은 활성 탭을 본다. viewer는 패널 상수를 두지 않는다(Task 2.5).
+  it("PANEL_KEY가 factory-files/selection.js와 같다", () => {
     expect(filesSelection.PANEL_KEY).toBe(PANEL_KEY);
-  });
-
-  it("PANEL_CHILDREN이 factory-viewer/doc.js와 같다", () => {
-    expect(viewerDoc.PANEL_CHILDREN).toEqual(PANEL_CHILDREN);
-  });
-
-  it.each([...PANEL_CHILDREN, ...OUTSIDE].map((v) => [v]))("panelTabs(%j)가 factory-viewer/doc.js와 같다", (current) => {
-    expect(panelTabs(current)).toEqual(viewerDoc.panelTabs(current));
-  });
-
-  it.each([
-    ...PANEL_CHILDREN.map((c) => `panel-${c}`), ...PANEL_CHILDREN, ...OUTSIDE, "panel-viewerx", "PANEL-REVIEW", " panel-changes",
-  ].map((v) => [v]))("panelCommand(%j)가 factory-viewer/doc.js와 같다", (command) => {
-    expect(panelCommand(command)).toBe(viewerDoc.panelCommand(command));
   });
 
   it.each([undefined, null, {}, { calm: true }, { calm: false }, { calm: "true" }].map((v) => [v]))("isCalm(%j)가 factory-viewer/doc.js와 같다", (given) => {

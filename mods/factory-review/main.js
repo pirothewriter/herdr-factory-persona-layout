@@ -459,11 +459,7 @@ export default class FactoryReview extends View {
     if (factory === null) return root.child(div().p(12).text_color(c.muted).child("factory prop 누락"));
 
     const header = h_flex().flex_none().h(36).px(10).gap(8).items_center().bg(c.frame)
-      .child(div().flex_none().text_color(accent).font_bold().text_size(15).child("PR 변경 요약"))
-      .child(div().flex_1().min_w(0))
-      .child(div().id("factory-review-back").flex_none().px(9).py(3).cursor_pointer().bg(PAPER).text_color(INK).text_size(12)
-        .on_click(() => { run("layout.select", { stack: "panel-body", child: "viewer" }); })
-        .child("viewer"));
+      .child(div().flex_none().text_color(accent).font_bold().text_size(15).child("PR 변경 요약"));
 
     const slugRow = h_flex().flex_none().items_center().gap(8).px(12).py(6).bg(c.card).border_t_1().border_b_1().border_color(c.border)
       .child(div().flex_none().w(4).h(22).bg(accent))

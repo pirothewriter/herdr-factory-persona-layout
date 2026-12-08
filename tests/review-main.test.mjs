@@ -92,6 +92,24 @@ describe("render 구조(characterization)", () => {
   });
 });
 
+// viewer로 돌아가는 길은 공통 탭 바 mod(factory-panel-tabs)가 맡는다(Changelog 2026-12-08 17:44).
+// review 헤더의 back 버튼은 PANEL_KEY를 기록하지 않아 탭 바의 활성 표시를 어긋나게 한다.
+describe("review 헤더에 back 버튼이 없다", () => {
+  it("factory-review-back·layout.select 출현 0회", () => {
+    expect(count(source, "factory-review-back")).toBe(0);
+    expect(source.match(/layout\s*\.\s*select/g) ?? []).toHaveLength(0);
+  });
+
+  it("헤더 블록 전체가 제목뿐이다", () => {
+    expect(block("    const header = ", ";\n")).toBe([
+      "    const header = h_flex().flex_none().h(36).px(10).gap(8).items_center().bg(c.frame)",
+      '      .child(div().flex_none().text_color(accent).font_bold().text_size(15).child("PR 변경 요약"));',
+      "",
+    ].join("\n"));
+    expect(count(source, "    const header = ")).toBe(1);
+  });
+});
+
 describe("작업 절", () => {
   it("작업 절은 03-tasks.md를 읽어 slug 줄 아래에 그린다", () => {
     // import
