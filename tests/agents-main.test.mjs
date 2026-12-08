@@ -155,7 +155,7 @@ describe("파티 카드 초상·사선 띠·초상 접기", () => {
 
 describe("초상/이모지 토글(FB-2)", () => {
   it("선택은 localStorage \"faces\"에서 읽고, emoji가 아니면 기본 초상이다", () => {
-    expect(source).toContain('try { this.faces = localStorage.getItem("faces") === "emoji" ? "emoji" : "portrait"; } catch { this.faces = "portrait"; }');
+    expect(source).toContain('try { this.faces = localStorage.getItem("faces") === "portrait" ? "portrait" : "emoji"; } catch { this.faces = "emoji"; }');
   });
 
   it("머리의 ag-faces 버튼은 모드를 뒤집고 저장한 뒤 다시 그린다", () => {

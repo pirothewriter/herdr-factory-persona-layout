@@ -107,7 +107,7 @@ export function portraitState(status) {
 }
 
 /** 표정 → 이모지 모드의 얼굴. */
-const FACE_EMOJI = { working: "😤", blocked: "😱", idle: "😴", done: "😊" };
+const FACE_EMOJI = { working: "🤔", blocked: "😱", idle: "😴", done: "😊" };
 
 /**
  * 상태 → 이모지 얼굴. portraitState와 같은 규칙이라 알 수 없는 값은 working 얼굴.
