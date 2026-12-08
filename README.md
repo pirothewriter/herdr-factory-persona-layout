@@ -32,6 +32,14 @@ herdr 소프트웨어 팩토리용 화면입니다. 왼쪽에 spaces·agents·�
 | `mods/factory-status` | 상태바의 팩토리 진행 표시 |
 | `keys/factory.keys.json` | 단축키 제안 (아래 "단축키") |
 
+`mods/factory-agents`의 펼친 행은 파티 카드입니다. 왼쪽에 50×50 초상, 가운데에 앱·이름·`SUB n/m`, 오른쪽에 경과 시간과 상태 도장을 둡니다. 포커스 카드는 밝은 크림색 바탕이고, `calm`이면 사선 띠와 점멸을 쓰지 않습니다.
+
+초상은 `mods/factory-agents/portraits/<m01~m05|f01~f05>/<working|blocked|idle|done>.png`에서 읽습니다(100×100 RGBA, 투명 배경). 표정은 working=이 악묾, blocked=놀람, idle=졸음, done=미소이고, 그 밖의 상태는 working으로 그립니다.
+
+초상은 주소 해시로 고르고 지금 보이는 카드끼리 겹치지 않게 합니다(10명까지, 그 이상이면 겹칩니다). 저장하지 않으므로 에이전트가 늘고 줄면 바뀔 수 있습니다. rail 모드와 하위 에이전트 행에는 초상이 없습니다.
+
+초상 이미지를 바꾸려면 같은 경로·같은 크기(100×100 RGBA PNG)로 교체합니다. `tests/portraits.test.mjs`가 이 조건을 검사합니다.
+
 ### 적용
 
 ```
