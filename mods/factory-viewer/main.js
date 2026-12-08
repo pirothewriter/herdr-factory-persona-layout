@@ -1,8 +1,8 @@
 // 탐색기(factory-files)에서 고른 마크다운 파일을 그리는 뷰어. 파일이 바뀌면 다시 읽는다.
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
-import { checking, focused, props, readTextFile, run, shared, theme, watchFolder } from "herdr";
-import { SELECTED_KEY, headerButtons, isCalm, isOpenableLink, needsReload, parentDir, pickSelected, truncate } from "./doc.js";
+import { checking, focused, props, readTextFile, shared, theme, watchFolder } from "herdr";
+import { SELECTED_KEY, isCalm, isOpenableLink, needsReload, parentDir, pickLatest, truncate } from "./doc.js";
 
 const TEXT_LIMIT = 400000;
 const DEBOUNCE_MS = 500;
@@ -68,7 +68,11 @@ function areaTitle(calm) {
 }
 
 export default class FactoryViewer extends View {
-  init() {
+  /**
+   * @param {import("gpui-shell").Props | undefined} _props
+   * @param {import("gpui-kit").AsyncContext} cx
+   */
+  init(_props, cx) {
     /** @type {string | null} */
     this.loadedPath = null;
     this.text = "";
@@ -194,7 +198,8 @@ export default class FactoryViewer extends View {
   /** @param {import("gpui-kit").Context} cx */
   render(cx) {
     const focus = focused();
-    const path = pickSelected(shared(SELECTED_KEY), focus?.space)?.path ?? null;
+    // space와 무관하게 마지막으로 연 문서. 다른 space·탭에 다녀와도 비지 않는다. focus는 경로 표시에만 쓴다.
+    const path = pickLatest(shared(SELECTED_KEY))?.path ?? null;
     if (path !== this.loadedPath) this.load(path, cx);
 
     const t = theme();
@@ -203,14 +208,7 @@ export default class FactoryViewer extends View {
     const border = color(t.border);
 
     const tabs = h_flex().flex_none().h(36).px(12).gap(8).items_end().bg(BAND).border_b_3().border_color(AMBER)
-      .child(areaTitle(calm))
-      .child(div().flex_1().min_w(0))
-      .child(h_flex().flex_none().gap(6).items_end()
-        .children(headerButtons().map((button) => div().id(button.id).flex_none().mb(5).px(10).py(2).cursor_pointer()
-          .bg(BAND_TEXT).text_color(BAND).text_size(11).font_bold()
-          .hover((s) => s.bg(AMBER))
-          .on_click(() => { run("layout.select", button.args); })
-          .child(button.label))));
+      .child(areaTitle(calm));
 
     // 탭 띠(VIEWER) 바로 아래에 붙어 보이지 않게 파일 띠를 키워 이름 위아래에 여백을 둔다.
     const file = path === null ? null : h_flex().flex_none().h(54).px(12).gap(8).items_center()

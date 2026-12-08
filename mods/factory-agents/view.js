@@ -162,6 +162,47 @@ export function assignPortraits(addresses, ids = PORTRAIT_IDS) {
 }
 
 /**
+ * 이전 배정을 유지하면서 새 주소에만 무작위 캐릭터를 준다. 지금 열린 에이전트끼리 겹치지 않게
+ * (아직 쓰이지 않은 id 중에서) 고르고, 모든 id가 쓰였으면 전체에서 고른다. 사라진 주소의 배정은 버린다.
+ * prev에 있어도 그 값이 ids에 없으면 새 주소처럼 다시 고른다. ids가 비면 빈 객체.
+ * 결과는 프로토타입 없는 객체. 입력(prev)은 바꾸지 않는다. 새 주소는 중복 제거 후 입력 순서대로 처리한다.
+ *
+ * @param {Readonly<Record<string, string>> | null | undefined} prev
+ * @param {readonly string[]} addresses 지금 살아 있는 카드 에이전트 주소(접힌 그룹 포함)
+ * @param {readonly string[]} [ids]  기본 PORTRAIT_IDS
+ * @param {() => number} [rand]  0 이상 1 미만, 기본 Math.random
+ * @returns {Record<string, string>}
+ */
+export function keepOrPickPortraits(prev, addresses, ids = PORTRAIT_IDS, rand = Math.random) {
+  /** @type {Record<string, string>} */
+  const out = Object.create(null);
+  if (ids.length === 0) return out;
+  const unique = [...new Set(addresses)];
+  /** @type {Set<string>} */
+  const used = new Set();
+  /** @type {string[]} */
+  const fresh = [];
+  for (const address of unique) {
+    const kept = prev && Object.hasOwn(prev, address) ? prev[address] : undefined;
+    if (kept !== undefined && ids.includes(kept)) {
+      out[address] = kept;
+      used.add(kept);
+    } else {
+      fresh.push(address);
+    }
+  }
+  for (const address of fresh) {
+    const unused = ids.filter((id) => !used.has(id));
+    const pool = unused.length > 0 ? unused : ids;
+    const picked = Math.floor(rand() * pool.length);
+    const index = Number.isNaN(picked) ? 0 : Math.min(pool.length - 1, Math.max(0, picked));
+    out[address] = pool[index];
+    used.add(pool[index]);
+  }
+  return out;
+}
+
+/**
  * 하위 에이전트 상태 목록 → "SUB <working 수>/<전체 수>", 빈 목록이면 null. "working" 과 정확히 같은 값만 센다.
  *
  * @param {readonly (string | null | undefined)[]} statuses

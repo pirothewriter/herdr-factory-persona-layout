@@ -139,6 +139,33 @@ describe("파티 카드 초상·사선 띠·초상 접기", () => {
     expect(source).toContain(".child(image(face[portraitState(a.status)]).w(50).h(50).flex_none()))");
   });
 
+  it("초상은 열린 에이전트 기준으로 유지·무작위 배정한다", () => {
+    // 인스턴스에 배정을 들고 있어야 접었다 펴도 같은 캐릭터이고, 접힌 그룹·rail에서도 배정을 갱신해야 합니다.
+    expect(source).toContain("this.cast = Object.create(null);");
+    const line = source.split("\n").find((l) => l.includes("keepOrPickPortraits(this.cast,"));
+    expect(line, "keepOrPickPortraits(this.cast, 줄 없음").toBeDefined();
+    expect(line).toContain("this.cast = keepOrPickPortraits(this.cast, groups.flatMap((g) => g.members.map((a) => a.address)));");
+    expect(line).not.toContain("folded");
+    expect(source).toContain("const cast = collapsed ? null : this.cast;");
+    expect(source).not.toContain("assignPortraits(groups");
+  });
+
+  it("this.cast는 init에서 한 번 비우고 render에서 조건 없이 한 번 이어 간다", () => {
+    // render에서 다시 비우면 열린 동안 유지가 깨지고, 조건으로 감싸면 rail에서 배정이 갱신되지 않습니다.
+    expect(source.match(/this\.cast = /g), "this.cast 배정은 init 1 + render 1").toHaveLength(2);
+    expect(source.match(/this\.cast = Object\.create\(null\);/g)).toHaveLength(1);
+    const init = block("  init(_props, cx) {\n", "\n  }\n");
+    expect(init).toContain("    this.cast = Object.create(null);\n");
+    const assigns = source.split("\n").filter((l) => l.includes("this.cast = keepOrPickPortraits("));
+    expect(assigns).toHaveLength(1);
+    const line = assigns[0];
+    expect(line.trim().startsWith("this.cast = keepOrPickPortraits(")).toBe(true);
+    expect(line).not.toMatch(/\bif\b|\?|&&|\|\|/);
+    expect(init).not.toContain("keepOrPickPortraits(");
+    // render 본문 바로 아래 들여쓰기(4칸)에서 배정한 뒤 cast를 고릅니다. 여러 줄 if·블록으로 감싸거나 순서를 바꾸면 깨집니다.
+    expect(source).toContain("\n    this.cast = keepOrPickPortraits(this.cast, groups.flatMap((g) => g.members.map((a) => a.address)));\n    const cast = collapsed ? null : this.cast;\n");
+  });
+
   it("사선 띠는 blocked이고 calm이 아닐 때만", () => {
     expect(source).toContain('.when(a.status === "blocked" && !calm, (el) => el.child(svg(ASSETS.slash)');
   });
@@ -212,5 +239,32 @@ describe("카드 바탕 판 크기", () => {
     expect(line).toContain("svg(ASSETS.plate).w_full().h(60)");
     expect(line).not.toMatch(/svg\(ASSETS\.plate\)\.absolute\(\)/);
     expect(line).not.toContain("size_full()");
+  });
+});
+
+describe("NEEDS YOU 사선 띠는 경과 시간 앞의 흐름 요소다", () => {
+  // 카드 루트에 absolute().right(84)로 고정해 그리면 오른쪽 묶음 폭에 따라 경과 시간 글자 위에 띠가 겹쳤습니다.
+  // 띠는 오른쪽 묶음 안에서 pin·경과 시간 앞에 흐름 요소로 둡니다.
+  const slash = '.when(a.status === "blocked" && !calm, (el) => el.child(svg(ASSETS.slash).flex_none().w(14).h(48).text_color(PAL.face)))';
+
+  it("고정 위치(right(84)) 사선이 없다", () => {
+    expect(source).not.toContain("right(84)");
+  });
+
+  it("svg(ASSETS.slash)는 한 번만 나오고 absolute() 체인에 있지 않다", () => {
+    expect(source.match(/svg\(ASSETS\.slash\)/g)).toHaveLength(1);
+    const line = source.split("\n").find((l) => l.includes("svg(ASSETS.slash)"));
+    expect(line, "사선 svg 줄 없음").toBeDefined();
+    expect(line).not.toContain(".absolute()");
+    expect(line).toContain(slash);
+  });
+
+  it("오른쪽 묶음 안에서 pin·경과 시간보다 앞, fold 뒤에 있다", () => {
+    const right = block(".child(h_flex().flex_none().items_center().gap(6)", ".child(this.stamp(a, calm, false))");
+    const at = right.indexOf(slash);
+    expect(at, "오른쪽 묶음에 사선 when 없음").toBeGreaterThanOrEqual(0);
+    expect(at).toBeGreaterThan(right.indexOf("el.child(fold(a, subs))"));
+    expect(at).toBeLessThan(right.indexOf(".when(this.hovered === a.address, el => el.child(pin))"));
+    expect(at).toBeLessThan(right.indexOf("duration(now - when)"));
   });
 });

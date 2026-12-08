@@ -111,6 +111,21 @@ describe("card-plate.svg", () => {
     expect(text).toContain("currentColor");
     expect(text).toMatch(/viewBox="[^"]+"/);
   });
+
+  // evenodd로 겹친 안쪽 하위 경로가 비운 띠로 어두운 배경이 비쳐, 활성 카드에서 검은 줄로 보였습니다.
+  it("이중 테 없이 바깥 판 한 겹만 칠한다", () => {
+    const text = fs.readFileSync(path.join(repo, "mods", "factory-agents", "card-plate.svg"), "utf8");
+    expect(text.match(/<path\b/g) ?? []).toHaveLength(1);
+    const ds = [...text.matchAll(/\bd="([^"]*)"/g)].map((m) => m[1]);
+    expect(ds).toHaveLength(1);
+    expect(ds[0].match(/M/gi) ?? []).toHaveLength(1);
+    expect(ds[0]).toBe("M0 5L100 0L97 100L2 95Z");
+    expect(text).not.toMatch(/fill-rule/);
+    expect(text).not.toMatch(/clip-rule/);
+    expect(text).not.toMatch(/stroke/);
+    expect(text).toContain('preserveAspectRatio="none"');
+    expect(text).toContain('viewBox="0 0 100 100"');
+  });
 });
 
 describe(".gitattributes", () => {

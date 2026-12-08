@@ -2,10 +2,11 @@
 // 계산은 changes-load·changes-view·tasks·watch 가 하고, 이 파일은 읽기 연결·watch·render만 한다. 모든 글자는 평문이다.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, exec, props, readTextFile, run, theme, watchFolder } from "herdr";
+import { checking, exec, props, readTextFile, run, setShared, shared, theme, watchFolder } from "herdr";
 import { loadChanges } from "./changes-load.js";
 import { errorsNote, flowSteps, headline, readingRows, statusLine } from "./changes-view.js";
-import { isSafeSlug, parseRuns, pickSlug } from "./tasks.js";
+import { REVIEW_KEY, restoreSlug, taskRows, taskSummary } from "./panel.js";
+import { isSafeSlug, parseRuns, parseTasksMd, pickSlug } from "./tasks.js";
 import { isRelevantEvent, localDate, watchDirs } from "./watch.js";
 
 const FONT = "PP Fraktion Mono";
@@ -58,6 +59,8 @@ export default class FactoryReview extends View {
     this.slugs = [];
     /** 목록에서 직접 고른 slug가 있으면 최근 활성 slug로 자동 갱신하지 않는다 */
     this.manual = false;
+    /** 시작할 때 shared에서 복원한 slug를 아직 확인하지 않았는지. 명세 폴더나 worktree가 사라졌으면 버린다 */
+    this.restored = false;
     /** @type {import("./changes.js").ChangeModel | null} */
     this.model = null;
     /** @type {"loading" | "empty" | "noRepo" | "ready" | "error"} */
@@ -78,6 +81,10 @@ export default class FactoryReview extends View {
     this.debouncing = false;
     /** @type {string} unit·repo·base prop 을 합친 키. 바뀌면 다시 읽는다 */
     this.readKey = "";
+    /** @type {ReturnType<typeof parseTasksMd> | null} slug의 03-tasks.md 해석 결과. 파일이 없거나 slug가 없으면 null */
+    this.tasks = null;
+    /** 작업 절을 펼쳤는지. slug·factory가 바뀌어도 유지한다 */
+    this.tasksOpen = true;
   }
 
   /**
@@ -101,7 +108,13 @@ export default class FactoryReview extends View {
     this.slug = this.fixed;
     this.slugs = [];
     this.manual = false;
+    this.restored = false;
+    if (this.fixed === null && !this.slugUnsafe) {
+      const saved = restoreSlug(shared(REVIEW_KEY));
+      if (saved !== null) { this.slug = saved; this.manual = true; this.restored = true; }
+    }
     this.model = null;
+    this.tasks = null;
     this.phase = "loading";
     this.detail = "";
     this.runsFailed = false;
@@ -151,8 +164,33 @@ export default class FactoryReview extends View {
         target = slug;
         if (slug === null) {
           this.model = null;
+          this.tasks = null;
           this.phase = "empty";
           return;
+        }
+        // 시작할 때 복원한 slug는 명세 폴더가 남아 있는지 먼저 본다. 없으면 저장값을 버리고 자동 추적으로 돌아간다.
+        if (this.restored) {
+          /** @type {string | null} */
+          let intake = null;
+          try {
+            intake = await readTextFile(`${factory}/doc/specs/${slug}/00-intake.md`);
+          } catch {
+            intake = null;
+          }
+          if (seq !== this.seq || slug !== this.slug) return;
+          if (intake === null) {
+            this.dropRestored();
+            return;
+          }
+        }
+        // 작업 절: 이 slug의 03-tasks.md. 늦게 온 응답·다른 slug의 응답은 버린다.
+        try {
+          const text = await readTextFile(`${factory}/doc/specs/${slug}/03-tasks.md`);
+          if (seq !== this.seq || slug !== this.slug) return;
+          this.tasks = parseTasksMd(text);
+        } catch {
+          if (seq !== this.seq || slug !== this.slug) return;
+          this.tasks = null;
         }
         const given = props();
         const unit = optString(given?.unit);
@@ -170,9 +208,13 @@ export default class FactoryReview extends View {
         });
         if (seq !== this.seq || slug !== this.slug) return;
         if (result.phase === "ready" && result.model) {
+          this.restored = false;
           this.model = result.model;
           this.phase = "ready";
           this.detail = "";
+        } else if (this.restored && result.phase === "noRepo" && result.reason === "worktree가 없습니다") {
+          this.dropRestored();
+          return;
         } else {
           this.model = null;
           this.phase = "noRepo";
@@ -196,13 +238,24 @@ export default class FactoryReview extends View {
   }
 
   /**
-   * 다른 slug로 바꾼다. 이전 slug의 모델은 버린다.
+   * 복원한 slug를 버린다. 저장값을 지우고 자동 추적으로 돌아간 뒤, finally가 reload를 한 번 더 해서 pickSlug로 고른다.
+   */
+  dropRestored() {
+    this.restored = false;
+    this.manual = false;
+    setShared(REVIEW_KEY, null);
+    this.again = true;
+  }
+
+  /**
+   * 다른 slug로 바꾼다. 이전 slug의 모델과 작업 목록은 버린다.
    *
    * @param {string | null} slug
    */
   switchTo(slug) {
     this.slug = slug;
     this.model = null;
+    this.tasks = null;
     this.phase = "loading";
   }
 
@@ -279,6 +332,8 @@ export default class FactoryReview extends View {
     this.picking = false;
     if (slug !== this.slug) {
       this.manual = true;
+      this.restored = false;
+      setShared(REVIEW_KEY, { slug });
       this.switchTo(slug);
       this.reload(cx);
     }
@@ -350,6 +405,35 @@ export default class FactoryReview extends View {
     ];
   }
 
+  /**
+   * slug 줄 아래의 접을 수 있는 작업 절: 헤더 한 줄(요약) + 펼쳤을 때 task 한 줄씩(자체 스크롤).
+   *
+   * @param {ReturnType<typeof palette>} c
+   * @param {`#${string}`} accent calm이면 c.fg
+   */
+  tasksSection(c, accent) {
+    if (this.slug === null) return [];
+    const head = h_flex().id("factory-review-tasks-toggle").flex_none().items_center().gap(8).px(12).py(5).cursor_pointer()
+      .bg(c.card).border_b_1().border_color(c.border).text_size(12)
+      .hover((s) => s.bg(c.raised))
+      .on_click((_e, cx) => { this.tasksOpen = !this.tasksOpen; cx.notify(); })
+      .child(div().flex_1().min_w(0).truncate().text_color(c.muted)
+        .child(this.tasks === null ? "작업 · 03-tasks.md 없음" : `작업 · ${taskSummary(this.tasks)}`))
+      .when(this.tasks !== null, (el) => el.child(div().flex_none().text_color(c.dim).child(this.tasksOpen ? "▾" : "▸")));
+    const rows = this.tasksOpen && this.tasks !== null && this.tasks.length > 0 ? taskRows(this.tasks) : [];
+    if (rows.length === 0) return [head];
+    const tone = (/** @type {string} */ status) =>
+      status === "blocked" ? c.warn : status === "completed" ? c.dim : status === "in_progress" ? accent : c.muted;
+    const list = v_flex().id("factory-review-tasks").flex_none().max_h(160).overflow_y_scrollbar().py(4)
+      .bg(c.card).border_b_1().border_color(c.border)
+      .children(rows.map((r) => h_flex().id(`task-${r.id}`).flex_none().items_center().gap(8).px(12).py(2).text_size(12)
+        .text_color(tone(r.status))
+        .child(div().flex_none().w(32).child(r.id))
+        .child(div().flex_1().min_w(0).truncate().child(r.title))
+        .child(div().flex_none().child(r.failures > 0 ? `${r.label} · 실패 ${r.failures}` : r.label))));
+    return [head, list];
+  }
+
   /** @param {import("gpui-kit").Context} cx */
   render(cx) {
     const given = props();
@@ -375,11 +459,7 @@ export default class FactoryReview extends View {
     if (factory === null) return root.child(div().p(12).text_color(c.muted).child("factory prop 누락"));
 
     const header = h_flex().flex_none().h(36).px(10).gap(8).items_center().bg(c.frame)
-      .child(div().flex_none().text_color(accent).font_bold().text_size(15).child("PR 변경 요약"))
-      .child(div().flex_1().min_w(0))
-      .child(div().id("factory-review-back").flex_none().px(9).py(3).cursor_pointer().bg(PAPER).text_color(INK).text_size(12)
-        .on_click(() => { run("layout.select", { stack: "panel-body", child: "viewer" }); })
-        .child("viewer"));
+      .child(div().flex_none().text_color(accent).font_bold().text_size(15).child("PR 변경 요약"));
 
     const slugRow = h_flex().flex_none().items_center().gap(8).px(12).py(6).bg(c.card).border_t_1().border_b_1().border_color(c.border)
       .child(div().flex_none().w(4).h(22).bg(accent))
@@ -404,6 +484,7 @@ export default class FactoryReview extends View {
       .child(header)
       .child(slugRow)
       .children(list ? [list] : [])
+      .children(this.tasksSection(c, accent))
       .when(this.watchFailed, (el) => el.child(
         div().flex_none().mx(12).mt(8).px(10).py(6).border_1().border_dashed().border_color(c.warn).text_color(c.warn).text_size(12.5)
           .child("자동 갱신을 할 수 없습니다 — 파일 감시가 실패했습니다. 마지막으로 읽은 내용을 보여 줍니다."),

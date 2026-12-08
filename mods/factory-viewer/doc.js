@@ -53,6 +53,27 @@ export function pickSelected(value, space) {
 }
 
 /**
+ * shared 값에서 모든 space 중 가장 최근(at 최대)에 고른 문서를 꺼낸다. space와 무관하게 마지막 문서 하나.
+ * at이 숫자가 아니면 0으로 본다. 동률이면 Object.keys 순서상 먼저인 항목. path가 문자열이 아닌 항목은 건너뛴다.
+ * 모양이 맞지 않거나 유효 항목이 없으면 null. 예외를 던지지 않는다.
+ *
+ * @param {unknown} value
+ * @returns {{path: string, at: number} | null}
+ */
+export function pickLatest(value) {
+  if (!isRecord(value)) return null;
+  /** @type {{path: string, at: number} | null} */
+  let latest = null;
+  for (const key of Object.keys(value)) {
+    const entry = value[key];
+    if (!isRecord(entry) || typeof entry.path !== "string") continue;
+    const at = typeof entry.at === "number" ? entry.at : 0;
+    if (latest === null || at > latest.at) latest = { path: entry.path, at };
+  }
+  return latest;
+}
+
+/**
  * factory-files/tree.js의 normalizePath와 같은 규칙이어야 한다(mod끼리는 import할 수 없다).
  * `/` 구분자, 소문자 드라이브 문자, `\\?\` 접두와 끝 `/` 제거(루트는 유지).
  *
@@ -108,17 +129,4 @@ export function needsReload(paths, file) {
  */
 export function isCalm(given) {
   return given?.calm === true;
-}
-
-/**
- * 헤더 버튼: 레이블, 요소 id, `layout.select` 인자. child는 layouts/factory.json의 child id와 같아야 한다.
- *
- * @returns {{label: string, id: string, args: {stack: string, child: string}}[]}
- */
-export function headerButtons() {
-  return ["changes", "review"].map((child) => ({
-    label: child,
-    id: `factory-viewer-${child}`,
-    args: { stack: "panel-body", child },
-  }));
 }
