@@ -264,7 +264,7 @@ const contrast = (a, b) => {
 describe("룩", () => {
   // 글꼴 이름이 빠지거나 틀리면 앱은 오류 없이 JetBrains Mono로 대체해 조용히 틀립니다.
   it("루트에 터미널 글꼴, 어두운 테마, colors", () => {
-    expect(look.font).toBe("PP Fraktion Mono");
+    expect(look.font).toBe("Menlo");
     expect(look.theme).toBe("ink");
     expect(look.colors).toBeDefined();
   });
