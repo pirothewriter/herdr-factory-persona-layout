@@ -89,3 +89,73 @@ export function hexColor(value, fallback) {
 function isHex(value) {
   return value.startsWith("#");
 }
+
+/** 초상 캐릭터 id. 폴더 mods/factory-agents/portraits/<id>/ 와 1:1. */
+export const PORTRAIT_IDS = /** @type {const} */ (["m01", "m02", "m03", "m04", "m05", "f01", "f02", "f03", "f04", "f05"]);
+
+/** @type {readonly string[]} */
+const FACES = ["working", "blocked", "idle", "done"];
+
+/**
+ * 상태 → 표정 파일 이름. 네 상태는 그대로, 그 밖(null·undefined·알 수 없는 문자열·대소문자 다른 값)은 "working".
+ *
+ * @param {string | null | undefined} status
+ * @returns {"working" | "blocked" | "idle" | "done"}
+ */
+export function portraitState(status) {
+  return typeof status === "string" && FACES.includes(status) ? /** @type {"working" | "blocked" | "idle" | "done"} */ (status) : "working";
+}
+
+/**
+ * 32비트 FNV-1a. 같은 입력 → 같은 값, 결과는 0 ≤ n < 2^32 정수(부호 없음). 문자는 UTF-16 code unit 단위.
+ *
+ * @param {string} address
+ * @returns {number}
+ */
+export function hashAddress(address) {
+  let hash = 2166136261;
+  for (let i = 0; i < address.length; i++) {
+    hash ^= address.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+/**
+ * 주소 → 캐릭터 id. 지금 보이는 카드끼리 겹치지 않게 고른다(저장 없음).
+ * 중복 제거·사전순 정렬 뒤 hashAddress % ids.length 칸에서 시작해 이미 쓴 id면 다음 칸으로 넘어간다.
+ * 모든 id가 한 번씩 쓰인 뒤에는 중복을 허용하고 해시 시작 칸을 그대로 쓴다. ids가 비면 빈 객체.
+ * 결과는 프로토타입 없는 객체라 "__proto__"·"constructor" 주소도 자기 속성으로 들어간다.
+ *
+ * @param {readonly string[]} addresses
+ * @param {readonly string[]} [ids]  기본 PORTRAIT_IDS
+ * @returns {Record<string, string>}
+ */
+export function assignPortraits(addresses, ids = PORTRAIT_IDS) {
+  /** @type {Record<string, string>} */
+  const out = Object.create(null);
+  if (ids.length === 0) return out;
+  const used = new Set();
+  for (const address of [...new Set(addresses)].sort()) {
+    const start = hashAddress(address) % ids.length;
+    let slot = start;
+    if (used.size < ids.length) {
+      while (used.has(slot)) slot = (slot + 1) % ids.length;
+      used.add(slot);
+    }
+    out[address] = ids[slot];
+  }
+  return out;
+}
+
+/**
+ * 하위 에이전트 상태 목록 → "SUB <working 수>/<전체 수>", 빈 목록이면 null. "working" 과 정확히 같은 값만 센다.
+ *
+ * @param {readonly (string | null | undefined)[]} statuses
+ * @returns {string | null}
+ */
+export function subSummary(statuses) {
+  if (statuses.length === 0) return null;
+  const working = statuses.filter((s) => s === "working").length;
+  return `SUB ${working}/${statuses.length}`;
+}
