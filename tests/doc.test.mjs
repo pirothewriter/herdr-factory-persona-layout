@@ -1,6 +1,6 @@
 // 뷰어의 문서 표시 보조(자르기·링크 허용·선택 읽기) 순수 로직 검사
 import { describe, expect, it } from "vitest";
-import { headerButtons, isCalm, isOpenableLink, needsReload, normalizePath, parentDir, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
+import { headerButtons, isCalm, isOpenableLink, needsReload, normalizePath, parentDir, pickLatest, pickSelected, truncate } from "../mods/factory-viewer/doc.js";
 import { normalizePath as treeNormalizePath } from "../mods/factory-files/tree.js";
 
 const SEED = Number(process.env.FACTORY_SEED ?? 20261202);
@@ -179,6 +179,112 @@ describe("pickSelected", () => {
   it("at이 숫자가 아니면 0", () => {
     expect(pickSelected({ a: { path: "c:/a.md" } }, "a")).toEqual({ path: "c:/a.md", at: 0 });
     expect(pickSelected({ a: { path: "c:/a.md", at: "5" } }, "a")).toEqual({ path: "c:/a.md", at: 0 });
+  });
+});
+
+describe("pickLatest", () => {
+  // 다른 space에 다녀와도 마지막으로 연 문서를 보여 줘야 하므로 space와 무관하게 at이 가장 큰 항목을 고른다.
+  it("가장 최근 at", () => {
+    const value = { a: { path: "c:/a.md", at: 5 }, b: { path: "c:/b.md", at: 9 }, c: { path: "c:/c.md", at: 7 } };
+    expect(pickLatest(value)).toEqual({ path: "c:/b.md", at: 9 });
+    expect(pickLatest({ only: { path: "c:/x.md", at: 1 } })).toEqual({ path: "c:/x.md", at: 1 });
+    // 음수 시각도 비교 대상이다(0보다 작아도 유효 항목).
+    expect(pickLatest({ a: { path: "c:/a.md", at: -3 }, b: { path: "c:/b.md", at: -1 } })).toEqual({ path: "c:/b.md", at: -1 });
+  });
+
+  it("비숫자 at은 0으로 본다", () => {
+    expect(pickLatest({ a: { path: "c:/a.md", at: "999" }, b: { path: "c:/b.md", at: 1 } })).toEqual({ path: "c:/b.md", at: 1 });
+    expect(pickLatest({ a: { path: "c:/a.md" } })).toEqual({ path: "c:/a.md", at: 0 });
+    expect(pickLatest({ a: { path: "c:/a.md", at: "5" } })).toEqual({ path: "c:/a.md", at: 0 });
+    expect(pickLatest({ a: { path: "c:/a.md", at: null }, b: { path: "c:/b.md", at: -1 } })).toEqual({ path: "c:/a.md", at: 0 });
+  });
+
+  it("동률이면 키 순서상 먼저인 항목", () => {
+    expect(pickLatest({ a: { path: "c:/a.md", at: 3 }, b: { path: "c:/b.md", at: 3 } })).toEqual({ path: "c:/a.md", at: 3 });
+    expect(pickLatest({ b: { path: "c:/b.md", at: 3 }, a: { path: "c:/a.md", at: 3 } })).toEqual({ path: "c:/b.md", at: 3 });
+    // 비숫자 at(0)과 at 0도 동률이다.
+    expect(pickLatest({ x: { path: "c:/x.md", at: "7" }, y: { path: "c:/y.md", at: 0 } })).toEqual({ path: "c:/x.md", at: 0 });
+  });
+
+  it("잘못된 path는 무시한다", () => {
+    const value = {
+      a: { path: 1, at: 100 },
+      b: { at: 99 },
+      c: null,
+      d: "c:/d.md",
+      e: Object.assign([], { path: "c:/e.md", at: 98 }),
+      f: { path: "c:/f.md", at: 2 },
+    };
+    expect(pickLatest(value)).toEqual({ path: "c:/f.md", at: 2 });
+    expect(pickLatest({ a: { path: null, at: 1 }, b: { path: ["c:/b.md"], at: 2 } })).toBeNull();
+  });
+
+  // shared 값은 영속값이라 어떤 모양이든 올 수 있고, render에서 예외가 나면 패널이 깨진다.
+  it.each([
+    ["undefined", undefined],
+    ["null", null],
+    ["배열", [{ path: "c:/a.md", at: 1 }]],
+    ["속성이 붙은 배열", Object.assign([], { a: { path: "c:/a.md", at: 1 } })],
+    ["문자열", "c:/a.md"],
+    ["숫자", 1],
+    ["불리언", true],
+    ["빈 객체", {}],
+  ])("모양 불일치: 값이 %s이면 null", (_name, value) => {
+    expect(pickLatest(value)).toBeNull();
+  });
+
+  // 객체 원형의 속성을 항목으로 오인하지 않는다.
+  it("원형 속성은 항목이 아니다", () => {
+    expect(pickLatest(Object.create({ a: { path: "c:/a.md", at: 1 } }))).toBeNull();
+  });
+
+  // 결과는 새 객체라 shared 값을 고쳐도 영향이 없다. 반환 타입(number)을 지킨다.
+  it("반환값은 path와 숫자 at만 담는다", () => {
+    const result = pickLatest({ a: { path: "c:/a.md", at: 4, extra: true } });
+    expect(result).toStrictEqual({ path: "c:/a.md", at: 4 });
+  });
+
+  // 임의 record에서 결과가 유효 항목 중 at이 최대인 것인지 확인한다.
+  it(`pickLatest property: 유효 항목 중 최대 at, 없으면 null (seed ${SEED})`, () => {
+    const next = rng(SEED + 2);
+    const paths = ["c:/a.md", "c:/b.md", "", "d:/한글.md"];
+    /** @returns {unknown} */
+    const anyPath = () => [paths[next(paths.length)], paths[next(paths.length)], 1, null, undefined, ["c:/a.md"]][next(6)];
+    /** @returns {unknown} */
+    const anyAt = () => [next(10), -next(10), String(next(10)), undefined, null, 1.5][next(6)];
+    /** @returns {unknown} */
+    const anyEntry = () => {
+      const kind = next(10);
+      if (kind === 0) return null;
+      if (kind === 1) return "c:/a.md";
+      /** @type {Record<string, unknown>} */
+      const entry = {};
+      if (next(8) !== 0) entry.path = anyPath();
+      if (next(4) !== 0) entry.at = anyAt();
+      return entry;
+    };
+    for (let i = 0; i < 500; i++) {
+      /** @type {Record<string, unknown>} */
+      const value = {};
+      const count = next(6);
+      for (let k = 0; k < count; k++) value[`s${next(8)}`] = anyEntry();
+
+      const valid = Object.values(value).flatMap((entry) => {
+        if (typeof entry !== "object" || entry === null || Array.isArray(entry)) return [];
+        const { path, at } = /** @type {{path?: unknown, at?: unknown}} */ (entry);
+        return typeof path === "string" ? [{ path, at: typeof at === "number" ? at : 0 }] : [];
+      });
+      const result = pickLatest(value);
+
+      if (result === null) {
+        expect(valid).toEqual([]);
+      } else {
+        expect(valid).toContainEqual(result);
+        for (const entry of valid) expect(result.at).toBeGreaterThanOrEqual(entry.at);
+        // 동률이면 키 순서상 먼저인 항목이다.
+        expect(valid.find((entry) => entry.at === result.at)).toEqual(result);
+      }
+    }
   });
 });
 

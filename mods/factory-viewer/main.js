@@ -2,7 +2,7 @@
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex, TextView } from "gpui-base";
 import { checking, focused, props, readTextFile, run, shared, theme, watchFolder } from "herdr";
-import { SELECTED_KEY, headerButtons, isCalm, isOpenableLink, needsReload, parentDir, pickSelected, truncate } from "./doc.js";
+import { SELECTED_KEY, headerButtons, isCalm, isOpenableLink, needsReload, parentDir, pickLatest, truncate } from "./doc.js";
 
 const TEXT_LIMIT = 400000;
 const DEBOUNCE_MS = 500;
@@ -194,7 +194,8 @@ export default class FactoryViewer extends View {
   /** @param {import("gpui-kit").Context} cx */
   render(cx) {
     const focus = focused();
-    const path = pickSelected(shared(SELECTED_KEY), focus?.space)?.path ?? null;
+    // space와 무관하게 마지막으로 연 문서. 다른 space·탭에 다녀와도 비지 않는다. focus는 경로 표시에만 쓴다.
+    const path = pickLatest(shared(SELECTED_KEY))?.path ?? null;
     if (path !== this.loadedPath) this.load(path, cx);
 
     const t = theme();
