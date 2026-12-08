@@ -214,3 +214,30 @@ describe("카드 바탕 판 크기", () => {
     expect(line).not.toContain("size_full()");
   });
 });
+
+describe("NEEDS YOU 사선 띠는 경과 시간 앞의 흐름 요소다", () => {
+  // 카드 루트에 absolute().right(84)로 고정해 그리면 오른쪽 묶음 폭에 따라 경과 시간 글자 위에 띠가 겹쳤습니다.
+  // 띠는 오른쪽 묶음 안에서 pin·경과 시간 앞에 흐름 요소로 둡니다.
+  const slash = '.when(a.status === "blocked" && !calm, (el) => el.child(svg(ASSETS.slash).flex_none().w(14).h(48).text_color(PAL.face)))';
+
+  it("고정 위치(right(84)) 사선이 없다", () => {
+    expect(source).not.toContain("right(84)");
+  });
+
+  it("svg(ASSETS.slash)는 한 번만 나오고 absolute() 체인에 있지 않다", () => {
+    expect(source.match(/svg\(ASSETS\.slash\)/g)).toHaveLength(1);
+    const line = source.split("\n").find((l) => l.includes("svg(ASSETS.slash)"));
+    expect(line, "사선 svg 줄 없음").toBeDefined();
+    expect(line).not.toContain(".absolute()");
+    expect(line).toContain(slash);
+  });
+
+  it("오른쪽 묶음 안에서 pin·경과 시간보다 앞, fold 뒤에 있다", () => {
+    const right = block(".child(h_flex().flex_none().items_center().gap(6)", ".child(this.stamp(a, calm, false))");
+    const at = right.indexOf(slash);
+    expect(at, "오른쪽 묶음에 사선 when 없음").toBeGreaterThanOrEqual(0);
+    expect(at).toBeGreaterThan(right.indexOf("el.child(fold(a, subs))"));
+    expect(at).toBeLessThan(right.indexOf(".when(this.hovered === a.address, el => el.child(pin))"));
+    expect(at).toBeLessThan(right.indexOf("duration(now - when)"));
+  });
+});

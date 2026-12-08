@@ -435,8 +435,6 @@ export default class Agents extends View {
         .gap(6)
         .cursor_pointer()
         .child(div().absolute().top(0).left(0).right(0).bottom(0).overflow_hidden().child(svg(ASSETS.plate).w_full().h(60).text_color(a.focused ? PAL.paper : PAL.ink)))
-        // 사람을 기다리는 카드만 바탕 오른쪽에 사선 띠. calm이면 장식을 뺀다.
-        .when(a.status === "blocked" && !calm, (el) => el.child(svg(ASSETS.slash).absolute().top(6).right(84).w(14).h(48).text_color(PAL.face)))
         .on_hover((on, cx) => {
           if (on) this.hovered = a.address;
           else if (this.hovered === a.address) this.hovered = null;
@@ -462,6 +460,8 @@ export default class Agents extends View {
         .child(h_flex().flex_none().items_center().gap(6)
           .when(Boolean(machine), el => el.child(div().text_size(10).text_color(ink ?? t.dim).child(machine)))
           .when(subs.length > 0, el => el.child(fold(a, subs)))
+          // 사람을 기다리는 카드만 경과 시간 앞에 사선 띠를 흐름 요소로 둔다(고정 위치면 시간 글자와 겹친다). calm이면 장식을 뺀다.
+          .when(a.status === "blocked" && !calm, (el) => el.child(svg(ASSETS.slash).flex_none().w(14).h(48).text_color(PAL.face)))
           .when(this.hovered === a.address, el => el.child(pin))
           .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(ink ?? t.dim).child(duration(now - when))))
           // 카드에서는 도장 뒤 기울기 장식을 그리지 않는다(FB-3).
