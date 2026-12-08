@@ -2,7 +2,7 @@
   "id": "root",
   "type": "row",
   "theme": "ink",
-  "font": "PP Fraktion Mono",
+  "font": "Menlo",
   "colors": {
     "background": "#0f1114",
     "surface": "#1b1e23",
